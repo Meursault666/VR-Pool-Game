@@ -41,7 +41,9 @@ import { AI_LEVEL_NAMES } from './ai.js';
 
 const SETTLE_MS = 700;      // let pocket drop animations finish before moving on
 
-export function createGame({ world, ballSet, ballInHand, settings, onRack = () => {} }) {
+// onRackWon({ winner, vsAI }): a match rack was just won (js/main.js counts
+// 2-player wins on the chalkboard; CPU games never touch it).
+export function createGame({ world, ballSet, ballInHand, settings, onRack = () => {}, onRackWon = () => {} }) {
   const st = {
     mode: 'none',
     menuOpen: true,
@@ -257,6 +259,9 @@ export function createGame({ world, ballSet, ballInHand, settings, onRack = () =
     const res = st.game.shot({ ...ev, pockets: { ...st.pockets } });
     st.line = describeResult(res, names());
     st.phase = 'settling';
+    // Counted the moment the rack is decided (not after the settle delay,
+    // so starting a new game right away can't lose it).
+    if (res.gameOver) onRackWon({ winner: res.gameOver.winner, vsAI: st.vsAI });
     changed();
     const tok = st.token;
     setTimeout(() => { if (tok === st.token) resolve(res); }, SETTLE_MS);

@@ -6,6 +6,8 @@
 // Scene graph:
 //   scene
 //    ├─ room                    floor, walls, ceiling, fill light   (room.js)
+//    ├─ decor                   posters, frames, chalkboard, neon,  (room-decor.js)
+//    │                          furniture (it also recolors the room)
 //    ├─ tableAnchor             table x/z + yaw, moved in placement mode
 //    │   ├─ rug, lamp           follow the table around the room    (room.js)
 //    │   └─ tableLift           table height offset (placement mode)
@@ -34,6 +36,9 @@ import { VRButton } from 'three/addons/webxr/VRButton.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SPEC } from './spec.js';
 import { buildRoom, buildRug, buildLamp } from './room.js';
+import { loadRoom, CATALOG, option } from './room-save.js';
+import { createRoomDecor } from './room-decor.js';
+import { createRoomPanel } from './room-panel.js';
 import { buildTable } from './table.js';
 import { createVRLocomotion, createDesktopControls } from './locomotion.js';
 import { World, createTuning, CUE } from './physics.js';
@@ -58,7 +63,7 @@ import { createSounds } from './sounds.js';
 // Build number, shown in the help panel and the VR wrist menu so it's easy
 // to tell which version actually loaded. Keep in step with the ?v= numbers
 // in index.html.
-const BUILD = '5.0';
+const BUILD = '6.0';
 const buildEl = document.getElementById('build');
 if (buildEl) buildEl.textContent = BUILD;
 
@@ -82,13 +87,15 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 const envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 pmrem.dispose();
 
-buildRoom(scene);
+const room = buildRoom(scene);
 
 const tableAnchor = new THREE.Group();
 tableAnchor.name = 'table-anchor';
 scene.add(tableAnchor);
-tableAnchor.add(buildRug());
-tableAnchor.add(buildLamp());
+const rug = buildRug();
+const lamp = buildLamp();
+tableAnchor.add(rug);
+tableAnchor.add(lamp);
 
 const tableLift = new THREE.Group();
 tableLift.name = 'table-lift';
@@ -126,6 +133,9 @@ rig.add(camera);
 
 // --- Controls ------------------------------------------------------------------------
 const settings = loadSettings();
+// Room decoration + the chalkboard tally (Phase 6): a save object of its own.
+const roomSave = loadRoom();
+const decor = createRoomDecor({ scene, room, rug, lamp, table, roomSave, settings, renderer });
 const cueTuning = createCueTuning();
 const aiTuning = createAiTuning();      // live copy, edited by the desktop tuning panel
 sounds = createSounds({ world, surface: table.surface, camera, renderer, settings, build: BUILD });
@@ -155,7 +165,11 @@ cueControl.attachBallInHand(ballInHand);
 const vignette = createVignette({ camera });
 
 // --- Game flow: rules, turns, menus, scoreboard (Phase 4) ------------------------------
-game = createGame({ world, ballSet, ballInHand, settings, onRack: () => sounds.onRack() });
+game = createGame({
+  world, ballSet, ballInHand, settings, onRack: () => sounds.onRack(),
+  // The chalkboard counts 2-player racks only; CPU games never touch it.
+  onRackWon: ({ winner, vsAI }) => { if (!vsAI) roomSave.recordWin(winner); },
+});
 const scoreboard = createScoreboard();
 scene.add(scoreboard.group);
 const vrUi = createVRUI({ renderer, scene, camera, surface: table.surface, world, game, settings, onClick: () => sounds.click() });
@@ -183,11 +197,20 @@ function applyStance() {
 const P = () => settings.player();
 const toggle = (field) => () => { P()[field] = !P()[field]; settings.changed(); };
 const GUIDE_NAMES = { full: 'Full', short: 'Short', off: 'Off' };
+// Decorate pages: each row shows a slot's current choice; pulling the
+// trigger on it steps to the next option and the room changes right away
+// (that's the preview). Photos are added on the 2D page (file picker).
+const SLOT_NAMES = Object.fromEntries(CATALOG.map((s) => [s.id, s.name]));
+const decorRow = (slotId) => ({
+  label: () => `${SLOT_NAMES[slotId]}: ${option(slotId, roomSave.decor[slotId]).name}`,
+  action: () => roomSave.cycle(slotId, 1),
+});
 const menu = createWristMenu({
   renderer,
   onClick: () => sounds.click(),
   getScale: () => P().textScale,
-  title: (page) => (page === 'settings' ? `Settings: ${P().name}` : `${P().name}  ·  build ${BUILD}`),
+  title: (page) => (page === 'settings' ? `Settings: ${P().name}`
+    : page.startsWith('decor') ? `Decorate (${page === 'decor' ? '1' : '2'}/2)` : `${P().name}  ·  build ${BUILD}`),
   pages: {
     main: [
       {
@@ -231,7 +254,19 @@ const menu = createWristMenu({
         action: () => { settings.sound = !settings.sound; settings.changed(); },
       },
       { label: () => `${P().name}'s settings  ▸`, action: () => menu.showPage('settings') },
+      { label: () => 'Decorate the room  ▸', action: () => menu.showPage('decor') },
       { label: () => 'Close', action: () => menu.close() },
+    ],
+    decor: [
+      ...['wall', 'floor', 'cloth', 'rug', 'lampStyle', 'lampColor', 'frames'].map(decorRow),
+      { label: () => 'More: posters, neon, furniture  ▸', action: () => menu.showPage('decor2') },
+      { label: () => '◂  Back', action: () => menu.showPage('main') },
+    ],
+    decor2: [
+      ...['posterL', 'posterR', 'neon'].map(decorRow),
+      { label: () => `Neon text: ${roomSave.neonText}`, action: () => roomSave.cycleNeonText() },
+      ...['seating', 'sideTable', 'plant', 'music'].map(decorRow),
+      { label: () => '◂  Back', action: () => menu.showPage('decor') },
     ],
     settings: [
       {
@@ -265,7 +300,9 @@ cueControl.attachMenu({
   handleSelect: (c) => menu.handleSelect(c) || vrUi.handleSelect(c),
 });
 game.onChange(() => menu.refresh());
-createPlayerPanel({ settings, onPlaceCueBall: () => ballInHand.toggle() });
+const roomPanel = createRoomPanel({ roomSave, decor, settings });
+createPlayerPanel({ settings, onPlaceCueBall: () => ballInHand.toggle(), onRoom: () => roomPanel.toggle() });
+roomSave.onChange(() => menu.refresh());
 settings.onChange(() => { menu.refresh(); applyStance(); });
 
 // Shot log replay (desktop debug panel). Not during a game: the rules
@@ -295,6 +332,7 @@ if (params.has('debughooks')) {
   const v = new THREE.Vector3();
   window.__pool = {
     world, cueControl, shotLog, settings, renderer, camera, cueTuning, game, vrUi, aiPlayer, aiTuning, sounds,
+    roomSave, decor, roomPanel, menu,
     get ballInHand() { return ballInHand; },
     // Physics (x, y) on the cloth -> page pixel coordinates.
     toScreen(x, y) {

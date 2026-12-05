@@ -4,7 +4,7 @@ A VR pool (billiards) game for the Meta Quest 3 browser, built with
 Three.js and WebXR. Two players pass one headset back and forth, or one
 plays against the CPU.
 
-**Current state: Phase 5 (build 5.0), AI opponent + sound.** 8-ball for two
+**Current state: Phase 6 (build 6.0), a room of your own.** 8-ball for two
 people sharing one headset, or **vs AI** at Easy / Medium / Hard: a startup
 menu, real rules with fouls (Casual or Regulation, plus house-rule toggles),
 a handoff prompt on every turn change (2 player), per-player settings that
@@ -12,8 +12,10 @@ swap with the turn, a scoreboard on the wall, and table sounds. Underneath: a
 regulation 9 ft table, real ball physics, ONE simple cue scheme in VR and on
 desktop (**point to aim, hold trigger, pull back, release**), walking or
 teleport and a comfort vignette, an aim guide, a wrist menu,
-seated/standing, haptics, and a shot log with replay. Decoration is not
-built yet.
+seated/standing, haptics, and a shot log with replay. The room is decoratable
+(wall, floor, cloth, rug, posters, neon sign, lamp, furniture), has picture
+frames for your own photos (kept on the device, never uploaded) and a
+chalkboard with the all-time 2-player win tally.
 
 There is no build step and no npm: the files in this folder are the whole site
 (Node is only needed to run the physics tests from a terminal, and even that
@@ -28,7 +30,12 @@ the import map in `index.html`.
 | `js/main.js` | Renderer, scene graph, render loop, flat ↔ VR switching |
 | `js/spec.js` | **Every dimension** (table, ball, room, player), in meters |
 | `js/table.js` | The regulation table, built from `SPEC.table` |
-| `js/room.js` | Room shell, rug, hanging lamp, fill light |
+| `js/room.js` | Room shell, rug, the lamp's light and its shade styles, fill light |
+| `js/room-save.js` | **Decoration catalog** (every slot and option) and the room's save object: decor choices + chalkboard tally. Pure JS |
+| `js/room-decor.js` | Builds and applies the decoration: recolors the room, posters, neon, chalkboard, photo frames, furniture |
+| `js/room-panel.js` | Desktop Room panel (`O`): decorate, photos + backup, chalkboard |
+| `js/photos.js` | Photos on this device only (IndexedDB), downscaling, photo-pack backup file |
+| `js/decor-textures.js` | Canvas art for the decoration: rugs, tile floor, posters, neon, chalkboard, jukebox |
 | `js/locomotion.js` | VR walk or teleport, snap or smooth turn, table placement; desktop mouse + WASD |
 | `js/vignette.js` | Comfort vignette (darkens the view's edges while moving with the sticks) |
 | `js/ball-in-hand.js` | Placing the cue ball by hand (after a scratch, or any time) |
@@ -60,7 +67,8 @@ the import map in `index.html`.
 | `test/player.test.js` | Player profiles, settings migration, ball-in-hand spot rules (`node test/player.test.js`) |
 | `test/rules.test.js` | 8-ball rules: scripted shot sequences (`node test/rules.test.js`) |
 | `test/ai.test.js` | CPU opponent: legal targets, make rates per level, safeties, ball in hand, full AI-vs-AI racks (`node test/ai.test.js`) |
-| `test/run.html` | Runs all five test files in a browser |
+| `test/room.test.js` | Room save: catalog, defaults, Phase 5 / corrupt data, decor + tally persistence (`node test/room.test.js`) |
+| `test/run.html` | Runs all six test files in a browser |
 | `test/desktop-smoke.html` | Loads the real game and plays desktop shots, ball in hand, the start of an 8-ball game and a CPU break with simulated input |
 | `js/package.json`, `test/package.json` | Only tell Node these `.js` files are ES modules. No dependencies |
 
@@ -194,6 +202,77 @@ foot spot, or straight behind it if that's taken; balls pocketed on a foul
 stay down (except the 8 where the table says otherwise). Shooting out of the
 kitchen backwards is allowed (no "must shoot out of the kitchen" rule).
 
+## The room (Phase 6)
+
+### Decorating
+
+Fixed slots, each with a few options (the first one is the default, so the
+room looks finished before anyone decorates):
+
+| Slot | Options |
+|---|---|
+| Wall color | Terracotta, Oxblood, Forest green, Mustard, Midnight blue, Warm cream |
+| Floor | Honey oak, Dark walnut, Light ash, Cherry, Checkered tile |
+| Table cloth | Tournament green, Electric blue, Burgundy, Steel grey, Teal (cushions match) |
+| Rug | Persian red, Navy border, Warm stripes, Diamond pattern, None |
+| Posters (2, left wall) | Eight Ball, Rack 'em, Corner Pocket Club, Chalk Up, Sunset (abstract), None |
+| Neon sign (far wall) | Hot pink, Ice blue, Amber, Lime, Red, Warm white, Off; any text up to 24 letters |
+| Lamp shade | Long shade, Three domes, Two lanterns |
+| Lamp color | Banker green, Burgundy, Black, Brass, Cream |
+| Armchairs (near corners) | Brown leather, Oxblood, Bottle green, Navy, Mustard, None |
+| Side table | Walnut, Oak, Black, None |
+| Plant (far corner) | Fern, Snake plant, Little palm, None |
+| Music prop | Jukebox, Old radio (on the side table), None. Visual only |
+| Photo frames | Walnut, Black, Gold, White |
+
+- **VR:** wrist menu → **Decorate the room ▸** (two pages). Pull the trigger
+  on a row to step to the next option; the room changes as you go. The neon
+  text row steps through a few ready-made phrases.
+- **Desktop / Quest 2D page:** `O` or the **Room** button on the Player panel
+  → **Decorate**: one dropdown per slot, and a text box for the neon sign.
+  **More → Reset the room to the defaults** (asks first).
+
+Choices are saved in this browser (one versioned save object,
+`vrpool.room.v1`, separate from the settings) and load on start. Missing or
+broken saved data just means the defaults.
+
+### Photo frames
+
+Five frames: three on the near wall (behind the spawn point), two on the
+right wall. They ship **empty** for everyone (a placeholder that says "Add a
+photo"); the repo never contains anyone's photos.
+
+- Room panel → **Photos** → **Add photo** next to a frame (on the Quest,
+  open the Room panel on the 2D page before Enter VR; the file picker can't
+  open inside VR). The photo is shrunk to at most 1024 px on its long side,
+  cropped to fill the frame without stretching, and stored in this
+  browser's IndexedDB. **Photos stay on this device. They are never uploaded.**
+- **Replace** / **Remove** per frame.
+- **Save photo backup** downloads one `vr-pool-photos-<date>.json` file with
+  every photo. The button turns orange with a warning whenever photos changed
+  since the last backup. **Load photo backup…** puts them back: use it to move
+  photos between the PC and the Quest, or after clearing browser data.
+  Loading replaces the frames that are in the file and leaves the others.
+
+### Chalkboard
+
+On the far wall, left of the scoreboard: both player names, tally marks in
+fives, the total, a crown by whoever leads, and the date of the last game.
+
+- +1 the moment a **2 PLAYER** rack is won. **Games vs the CPU never count.**
+- The tally belongs to the player slot (Player 1 / Player 2), not the name:
+  renaming keeps the wins.
+- Reset: Room panel → **Chalkboard** → **More → Reset the all-time tally…**
+  (asks twice).
+
+Choices made where the spec left room: the photo backup holds only photos
+(not the tally or decoration, so loading a PC backup on the Quest can't
+overwrite the Quest's tally); the trophy shelf was skipped (the chalkboard
+already shows who leads); decorate mode is "pick from a list" (VR wrist menu
+rows / desktop dropdowns) rather than pointing at a slot; there are two
+armchairs rather than a couch (a couch doesn't fit the 4.5 × 3.5 m room
+without standing where players shoot).
+
 ## Controls
 
 **The cue (VR and desktop): point to aim, hold trigger, pull back, release.**
@@ -219,7 +298,7 @@ kitchen backwards is allowed (no "must shoot out of the kitchen" rule).
   trigger to choose: new game / menu, switch player, cue (simple / realistic), aim guide
   (full / short / off), move cue ball, seated / standing, sound on / off, and the current
   player's settings page (movement, turning, vignette, guide lines and colors,
-  text size).
+  text size), and Decorate the room.
 - **Left stick:** walk, or teleport (push forward to aim the arc, let go to
   jump; red = can't go there). Per player.
 - **Right stick:** snap turn (30°) or smooth turn. Per player.
@@ -233,7 +312,7 @@ kitchen backwards is allowed (no "must shoot out of the kitchen" rule).
 **Desktop keys:** right-drag look, `W A S D` move, `C` aim view (low camera
 behind the cue ball; `A`/`D` or arrows turn the aim, `Shift` = fine), `G` aim
 guide (full / short / off), `M` game menu, `Enter` READY / rematch, `P` player
-panel, `T` tuning panel, `H` hide help. Practice only: `B` move cue ball, `R`
+panel, `O` room panel (decorate, photos, chalkboard), `T` tuning panel, `H` hide help. Practice only: `B` move cue ball, `R`
 re-rack.
 
 ## Players
@@ -326,8 +405,12 @@ node test/rules.test.js
 node test/ai.test.js
 ```
 
+```powershell
+node test/room.test.js
+```
+
 Without Node, start the local server (above) and open
-<http://localhost:8000/test/run.html>. It runs all five test files in the
+<http://localhost:8000/test/run.html>. It runs all six test files in the
 browser. <http://localhost:8000/test/desktop-smoke.html> loads the real game
 and, with simulated mouse and key input, checks the startup menu, cancels a
 shot, takes one, replays it, places the cue ball by hand, then starts an
@@ -406,6 +489,17 @@ loaded (also in the title of the VR wrist menu). Every script is loaded with
 the build number attached, so a new build never runs with old cached
 scripts. When releasing, bump the `?v=` numbers in `index.html` and `BUILD` in
 `js/main.js` together.
+
+## Phase 6 acceptance checklist (room, photos, chalkboard)
+
+- [ ] Decorate mode changes wall/floor/cloth/rug/posters/neon/lamp;
+      choices survive reload
+- [ ] Add a photo from the Quest browser; it hangs in the frame,
+      correct aspect; survives reload; remove/replace works
+- [ ] Export photo pack, clear site data, import — photos back
+- [ ] Win a 2-player rack: chalkboard tally +1 immediately, persists
+- [ ] Win vs CPU: chalkboard unchanged
+- [ ] Room still 72Hz; defaults look finished with zero decorating
 
 ## Phase 5 acceptance checklist (AI opponent)
 

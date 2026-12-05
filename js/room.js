@@ -1,7 +1,9 @@
 // room.js
 // -----------------------------------------------------------------------------
 // The small room around the table: floor, four walls, ceiling, a rug, the
-// hanging lamp and the fill lighting. No decoration yet (later phase).
+// hanging lamp and the fill lighting. The decoration (wall color, floor,
+// rug pattern, lamp shade, posters, furniture...) is applied on top of these
+// by js/room-decor.js (Phase 6).
 //
 // Coordinates: room centered on the world origin, floor at y = 0.
 // X runs along the room's long side (SPEC.room.length), Z along the short one.
@@ -52,6 +54,7 @@ export function buildRoom(scene) {
     const wall = new THREE.Mesh(new THREE.PlaneGeometry(w, R.height), wallMat);
     wall.position.set(x, R.height / 2, z);
     wall.rotation.y = ry;
+    wall.name = 'wall';
     room.add(wall);
   }
 
@@ -86,49 +89,72 @@ export function buildRug() {
   return rug;
 }
 
-// Classic long billiard lamp: dark green shade, glowing underside, two cords
-// to the ceiling, and the warm point light that lights the table.
-// Returned unparented; its origin is on the floor under the table center.
+// Billiard lamp over the table: the warm point light that lights the table,
+// plus a shade. Returned unparented; its origin is on the floor under the
+// table center. The shade style and color are decoration (js/room-decor.js
+// swaps them with buildLampShade); the light never changes.
+export const LAMP_SHADE_BOTTOM = SPEC.table.surfaceHeight + R.lampHeightAboveCloth;
+
 export function buildLamp() {
   const lamp = new THREE.Group();
   lamp.name = 'lamp';
-
-  const shadeBottomY = SPEC.table.surfaceHeight + R.lampHeightAboveCloth;
-  const shadeHeight = 0.16;
-
-  // Shade body (one box, open look faked by the glowing panel below it).
-  const shade = new THREE.Mesh(
-    new THREE.BoxGeometry(R.lampShadeLength, shadeHeight, R.lampShadeWidth),
-    new THREE.MeshStandardMaterial({ color: 0x173d2a, roughness: 0.4, metalness: 0.3 }),
-  );
-  shade.position.y = shadeBottomY + shadeHeight / 2;
-  lamp.add(shade);
-
-  // Glowing diffuser panel under the shade (unlit material = always bright).
-  const glow = new THREE.Mesh(
-    new THREE.PlaneGeometry(R.lampShadeLength - 0.04, R.lampShadeWidth - 0.04),
-    new THREE.MeshBasicMaterial({ color: 0xffe2b0 }),
-  );
-  glow.rotation.x = Math.PI / 2;      // face down
-  glow.position.y = shadeBottomY - 0.001;
-  lamp.add(glow);
-
-  // Two hanging cords, merged into one mesh (one draw call).
-  const cordLength = R.height - (shadeBottomY + shadeHeight);
-  const cordGeos = [-1, 1].map((side) => {
-    const g = new THREE.CylinderGeometry(0.004, 0.004, cordLength, 6);
-    g.translate(side * R.lampShadeLength * 0.35, shadeBottomY + shadeHeight + cordLength / 2, 0);
-    return g;
-  });
-  const cords = new THREE.Mesh(mergeGeometries(cordGeos),
-    new THREE.MeshLambertMaterial({ color: 0x111111 }));
-  lamp.add(cords);
-
-  // The table light. Warm, physically based falloff (decay 2), no shadows:
-  // the balls get blob shadows instead (see balls.js).
+  // Warm, physically based falloff (decay 2), no shadows: the balls get blob
+  // shadows instead (see balls.js).
   const light = new THREE.PointLight(0xffc98a, 3.2, 0, 2);
-  light.position.y = shadeBottomY - 0.05;
+  light.position.y = LAMP_SHADE_BOTTOM - 0.05;
   lamp.add(light);
-
   return lamp;
+}
+
+const glowMat = new THREE.MeshBasicMaterial({ color: 0xffe2b0 });   // unlit = always bright
+const cordMat = new THREE.MeshLambertMaterial({ color: 0x111111 });
+
+// One shade style as a group of three merged meshes (shade, glow, cords):
+//   'long'      classic long box shade (the Phase 1 lamp)
+//   'domes'     three dome shades in a row
+//   'lanterns'  two six-sided lanterns
+// shadeMat: the (shared) material for the shade body, recolored by decor.
+export function buildLampShade(style, shadeMat) {
+  const g = new THREE.Group();
+  g.name = `lamp-shade-${style}`;
+  const y0 = LAMP_SHADE_BOTTOM;
+  const shades = [];
+  const glows = [];
+  const cords = [];
+  const cord = (x, z, fromY) => {
+    const len = R.height - fromY;
+    const c = new THREE.CylinderGeometry(0.004, 0.004, len, 6);
+    c.translate(x, fromY + len / 2, z);
+    cords.push(c);
+  };
+  const disc = (x, r, segs = 24) => glows.push(new THREE.CircleGeometry(r, segs).rotateX(Math.PI / 2).translate(x, y0 - 0.001, 0));
+
+  if (style === 'domes') {
+    for (const x of [-0.8, 0, 0.8]) {
+      const h = 0.2;
+      // Open-bottomed dome: a cone frustum plus a cap.
+      shades.push(new THREE.CylinderGeometry(0.05, 0.22, h, 24, 1, true).translate(x, y0 + h / 2, 0));
+      shades.push(new THREE.SphereGeometry(0.05, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).translate(x, y0 + h, 0));
+      disc(x, 0.2);
+      cord(x, 0, y0 + h + 0.05);
+    }
+  } else if (style === 'lanterns') {
+    for (const x of [-0.55, 0.55]) {
+      const h = 0.3;
+      shades.push(new THREE.CylinderGeometry(0.12, 0.2, h, 6, 1, true).translate(x, y0 + h / 2, 0));
+      shades.push(new THREE.CylinderGeometry(0.03, 0.12, 0.06, 6).translate(x, y0 + h + 0.03, 0));
+      disc(x, 0.19, 6);
+      cord(x, 0, y0 + h + 0.06);
+    }
+  } else {
+    const h = 0.16;
+    shades.push(new THREE.BoxGeometry(R.lampShadeLength, h, R.lampShadeWidth).translate(0, y0 + h / 2, 0));
+    glows.push(new THREE.PlaneGeometry(R.lampShadeLength - 0.04, R.lampShadeWidth - 0.04)
+      .rotateX(Math.PI / 2).translate(0, y0 - 0.001, 0));
+    for (const side of [-1, 1]) cord(side * R.lampShadeLength * 0.35, 0, y0 + h);
+  }
+  const merge = (list) => mergeGeometries(list.map((x) => (x.index ? x.toNonIndexed() : x)));
+  const shade = new THREE.Mesh(merge(shades), shadeMat);
+  g.add(shade, new THREE.Mesh(merge(glows), glowMat), new THREE.Mesh(merge(cords), cordMat));
+  return g;
 }

@@ -25,7 +25,7 @@ export function vignetteName(v) {
   return v <= 0 ? 'Off' : v < 0.5 ? 'Low' : v < 0.85 ? 'Medium' : 'High';
 }
 
-export function createPlayerPanel({ settings, onPlaceCueBall }) {
+export function createPlayerPanel({ settings, onPlaceCueBall, onRoom = null }) {
   const panel = document.createElement('div');
   panel.id = 'player-panel';
   panel.innerHTML = `
@@ -46,6 +46,7 @@ export function createPlayerPanel({ settings, onPlaceCueBall }) {
         <option value="off">Off</option>
       </select></label>
       <button type="button" class="pp-place">Place cue ball (B)</button>
+      <button type="button" class="pp-room">Room: decorate, photos, chalkboard (O)</button>
     </div>`;
   document.body.appendChild(panel);
 
@@ -94,6 +95,9 @@ export function createPlayerPanel({ settings, onPlaceCueBall }) {
   const soundSel = panel.querySelector('.pp-sound');
   soundSel.addEventListener('change', () => { settings.sound = soundSel.value === 'on'; settings.changed(); });
   panel.querySelector('.pp-place').addEventListener('click', (e) => { onPlaceCueBall(); e.target.blur(); });
+  const roomBtn = panel.querySelector('.pp-room');
+  if (onRoom) roomBtn.addEventListener('click', (e) => { onRoom(); e.target.blur(); });
+  else roomBtn.remove();
 
   function refreshButtons() {
     for (const b of panel.querySelectorAll('[data-player]')) {

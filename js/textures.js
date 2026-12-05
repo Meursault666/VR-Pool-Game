@@ -11,7 +11,7 @@ import * as THREE from 'three';
 
 // Seeded random so textures look the same on every load (easier to judge
 // changes between builds than a pattern that reshuffles each refresh).
-function makeRandom(seed) {
+export function makeRandom(seed) {
   let s = seed >>> 0;
   return () => {
     s = (s + 0x6D2B79F5) >>> 0;
@@ -22,7 +22,7 @@ function makeRandom(seed) {
   };
 }
 
-function canvasTexture(width, height, draw, { repeat = false, anisotropy = 4 } = {}) {
+export function canvasTexture(width, height, draw, { repeat = false, anisotropy = 4 } = {}) {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -38,10 +38,11 @@ function canvasTexture(width, height, draw, { repeat = false, anisotropy = 4 } =
 }
 
 // Pool cloth: flat green with fine speckle so it reads as felt up close.
-export function feltTexture() {
+// color: the cloth color (Phase 6 decoration picks it).
+export function feltTexture(color = '#1f6b3a') {
   const rand = makeRandom(11);
   return canvasTexture(512, 512, (ctx, w, h) => {
-    ctx.fillStyle = '#1f6b3a';
+    ctx.fillStyle = color;
     ctx.fillRect(0, 0, w, h);
     const img = ctx.getImageData(0, 0, w, h);
     for (let i = 0; i < img.data.length; i += 4) {
@@ -77,7 +78,8 @@ export function darkWoodTexture() {
 }
 
 // Floor planks running along U. One texture tile = `planks` planks across V.
-export function floorTexture(planks = 8) {
+// wood: { base, tone: [r, g, b] multipliers } picks the wood (Phase 6).
+export function floorTexture(planks = 8, wood = { base: 120, tone: [1, 0.66, 0.4] }) {
   const rand = makeRandom(37);
   return canvasTexture(1024, 1024, (ctx, w, h) => {
     const ph = h / planks;
@@ -86,8 +88,9 @@ export function floorTexture(planks = 8) {
       let x = -rand() * w * 0.5;
       while (x < w) {
         const len = w * (0.35 + rand() * 0.4);
-        const tone = 120 + rand() * 40;
-        ctx.fillStyle = `rgb(${tone}, ${tone * 0.66}, ${tone * 0.4})`;
+        const tone = wood.base + rand() * 40;
+        const [kr, kg, kb] = wood.tone;
+        ctx.fillStyle = `rgb(${tone * kr}, ${tone * kg}, ${tone * kb})`;
         ctx.fillRect(x, p * ph, len, ph);
         // grain
         for (let g = 0; g < 10; g++) {
@@ -114,10 +117,10 @@ export function floorTexture(planks = 8) {
 
 // Warm plaster wall, darkened toward the edges so room corners fall off
 // into shadow (cheap stand-in for ambient occlusion).
-export function wallTexture() {
+export function wallTexture(color = '#b5784a') {
   const rand = makeRandom(41);
   return canvasTexture(512, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#b5784a';
+    ctx.fillStyle = color;
     ctx.fillRect(0, 0, w, h);
     const img = ctx.getImageData(0, 0, w, h);
     for (let i = 0; i < img.data.length; i += 4) {
