@@ -4,7 +4,7 @@ A VR pool (billiards) game for the Meta Quest 3 browser, built with
 Three.js and WebXR. Two players pass one headset back and forth, or one
 plays against the CPU.
 
-**Current state: Phase 6 (build 6.0), a room of your own.** 8-ball for two
+**Current state: Phase 6 (build 6.1), a room of your own.** 8-ball for two
 people sharing one headset, or **vs AI** at Easy / Medium / Hard: a startup
 menu, real rules with fouls (Casual or Regulation, plus house-rule toggles),
 a handoff prompt on every turn change (2 player), per-player settings that
@@ -225,7 +225,7 @@ room looks finished before anyone decorates):
 | Music prop | Jukebox, Old radio (on the side table), None. Visual only |
 | Photo frames | Walnut, Black, Gold, White |
 
-- **VR:** wrist menu → **Decorate the room ▸** (two pages). Pull the trigger
+- **VR:** wrist menu → **Room: decorate, photos ▸** (two pages). Pull the trigger
   on a row to step to the next option; the room changes as you go. The neon
   text row steps through a few ready-made phrases.
 - **Desktop / Quest 2D page:** `O` or the **Room** button on the Player panel
@@ -243,8 +243,9 @@ right wall. They ship **empty** for everyone (a placeholder that says "Add a
 photo"); the repo never contains anyone's photos.
 
 - Room panel → **Photos** → **Add photo** next to a frame (on the Quest,
-  open the Room panel on the 2D page before Enter VR; the file picker can't
-  open inside VR). The photo is shrunk to at most 1024 px on its long side,
+  open the Room panel on the 2D page before Enter VR, or pick **Photos &
+  chalkboard (leaves VR)** in the wrist menu's Room page: it ends VR and opens
+  the panel; press ENTER VR to go back in. The file picker can't open inside VR). The photo is shrunk to at most 1024 px on its long side,
   cropped to fill the frame without stretching, and stored in this
   browser's IndexedDB. **Photos stay on this device. They are never uploaded.**
 - **Replace** / **Remove** per frame.

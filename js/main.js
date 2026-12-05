@@ -63,7 +63,7 @@ import { createSounds } from './sounds.js';
 // Build number, shown in the help panel and the VR wrist menu so it's easy
 // to tell which version actually loaded. Keep in step with the ?v= numbers
 // in index.html.
-const BUILD = '6.0';
+const BUILD = '6.1';
 const buildEl = document.getElementById('build');
 if (buildEl) buildEl.textContent = BUILD;
 
@@ -254,12 +254,18 @@ const menu = createWristMenu({
         action: () => { settings.sound = !settings.sound; settings.changed(); },
       },
       { label: () => `${P().name}'s settings  ▸`, action: () => menu.showPage('settings') },
-      { label: () => 'Decorate the room  ▸', action: () => menu.showPage('decor') },
+      { label: () => 'Room: decorate, photos  ▸', action: () => menu.showPage('decor') },
       { label: () => 'Close', action: () => menu.close() },
     ],
     decor: [
       ...['wall', 'floor', 'cloth', 'rug', 'lampStyle', 'lampColor', 'frames'].map(decorRow),
       { label: () => 'More: posters, neon, furniture  ▸', action: () => menu.showPage('decor2') },
+      {
+        // Adding photos needs the browser's file picker, which can't open
+        // inside VR: leave VR and show the Room panel on the 2D page.
+        label: () => 'Photos & chalkboard (leaves VR)',
+        action: () => openRoomPanelOutsideVR('photos'),
+      },
       { label: () => '◂  Back', action: () => menu.showPage('main') },
     ],
     decor2: [
@@ -303,6 +309,15 @@ game.onChange(() => menu.refresh());
 const roomPanel = createRoomPanel({ roomSave, decor, settings });
 createPlayerPanel({ settings, onPlaceCueBall: () => ballInHand.toggle(), onRoom: () => roomPanel.toggle() });
 roomSave.onChange(() => menu.refresh());
+// From the VR wrist menu: end the VR session and open the Room panel on the
+// 2D page (it is hidden while in VR). Enter VR again to go back in.
+function openRoomPanelOutsideVR(tab) {
+  menu.close();
+  roomPanel.open();
+  roomPanel.showTab(tab);
+  const session = renderer.xr.getSession();
+  if (session) session.end().catch(() => {});
+}
 settings.onChange(() => { menu.refresh(); applyStance(); });
 
 // Shot log replay (desktop debug panel). Not during a game: the rules
