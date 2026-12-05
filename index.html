@@ -154,31 +154,34 @@
     "imports": {
       "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
       "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
-      "./js/aim-guide.js": "./js/aim-guide.js?v=4.0",
-      "./js/ball-in-hand.js": "./js/ball-in-hand.js?v=4.0",
-      "./js/balls.js": "./js/balls.js?v=4.0",
-      "./js/cue-control.js": "./js/cue-control.js?v=4.0",
-      "./js/cue-math.js": "./js/cue-math.js?v=4.0",
-      "./js/cue.js": "./js/cue.js?v=4.0",
-      "./js/debug-panel.js": "./js/debug-panel.js?v=4.0",
-      "./js/game-ui.js": "./js/game-ui.js?v=4.0",
-      "./js/game.js": "./js/game.js?v=4.0",
-      "./js/locomotion.js": "./js/locomotion.js?v=4.0",
-      "./js/physics.js": "./js/physics.js?v=4.0",
-      "./js/placement.js": "./js/placement.js?v=4.0",
-      "./js/player-panel.js": "./js/player-panel.js?v=4.0",
-      "./js/room.js": "./js/room.js?v=4.0",
-      "./js/rules.js": "./js/rules.js?v=4.0",
-      "./js/scoreboard.js": "./js/scoreboard.js?v=4.0",
-      "./js/settings.js": "./js/settings.js?v=4.0",
-      "./js/shot-log.js": "./js/shot-log.js?v=4.0",
-      "./js/spec.js": "./js/spec.js?v=4.0",
-      "./js/spin-picker.js": "./js/spin-picker.js?v=4.0",
-      "./js/table.js": "./js/table.js?v=4.0",
-      "./js/textures.js": "./js/textures.js?v=4.0",
-      "./js/vignette.js": "./js/vignette.js?v=4.0",
-      "./js/vr-ui.js": "./js/vr-ui.js?v=4.0",
-      "./js/wrist-menu.js": "./js/wrist-menu.js?v=4.0"
+      "./js/ai-player.js": "./js/ai-player.js?v=5.0",
+      "./js/ai.js": "./js/ai.js?v=5.0",
+      "./js/aim-guide.js": "./js/aim-guide.js?v=5.0",
+      "./js/ball-in-hand.js": "./js/ball-in-hand.js?v=5.0",
+      "./js/balls.js": "./js/balls.js?v=5.0",
+      "./js/cue-control.js": "./js/cue-control.js?v=5.0",
+      "./js/cue-math.js": "./js/cue-math.js?v=5.0",
+      "./js/cue.js": "./js/cue.js?v=5.0",
+      "./js/debug-panel.js": "./js/debug-panel.js?v=5.0",
+      "./js/game-ui.js": "./js/game-ui.js?v=5.0",
+      "./js/game.js": "./js/game.js?v=5.0",
+      "./js/locomotion.js": "./js/locomotion.js?v=5.0",
+      "./js/physics.js": "./js/physics.js?v=5.0",
+      "./js/placement.js": "./js/placement.js?v=5.0",
+      "./js/player-panel.js": "./js/player-panel.js?v=5.0",
+      "./js/room.js": "./js/room.js?v=5.0",
+      "./js/rules.js": "./js/rules.js?v=5.0",
+      "./js/scoreboard.js": "./js/scoreboard.js?v=5.0",
+      "./js/settings.js": "./js/settings.js?v=5.0",
+      "./js/sounds.js": "./js/sounds.js?v=5.0",
+      "./js/shot-log.js": "./js/shot-log.js?v=5.0",
+      "./js/spec.js": "./js/spec.js?v=5.0",
+      "./js/spin-picker.js": "./js/spin-picker.js?v=5.0",
+      "./js/table.js": "./js/table.js?v=5.0",
+      "./js/textures.js": "./js/textures.js?v=5.0",
+      "./js/vignette.js": "./js/vignette.js?v=5.0",
+      "./js/vr-ui.js": "./js/vr-ui.js?v=5.0",
+      "./js/wrist-menu.js": "./js/wrist-menu.js?v=5.0"
     }
   }
   </script>
@@ -187,8 +190,8 @@
   <div id="help">
     <h1>VR Pool</h1>
     <p class="big"><b>Aim:</b> point. &nbsp;<b>Shoot:</b> hold trigger, pull back, release.</p>
-    <p><b>8-ball for two:</b> pick rules and who breaks in the menu (<kbd>M</kbd>;
-      in VR: wrist menu &rarr; New game). After each turn, pass the headset and press READY.</p>
+    <p><b>8-ball:</b> pick 2 PLAYER or vs AI, the rules and who breaks in the menu (<kbd>M</kbd>;
+      in VR: wrist menu &rarr; New game). 2 PLAYER: after each turn, pass the headset and press READY.</p>
     <ul>
       <li>Pull back further = harder. Come back to where you started before letting go to cancel.</li>
       <li><b>Desktop:</b> the mouse points; hold the left button, drag <i>down</i>, release.</li>
@@ -226,6 +229,6 @@
       if (e.key.toLowerCase() === 'h') document.body.classList.toggle('help-hidden');
     });
   </script>
-  <script type="module" src="js/main.js?v=4.0"></script>
+  <script type="module" src="js/main.js?v=5.0"></script>
 </body>
 </html>

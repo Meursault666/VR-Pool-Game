@@ -51,11 +51,14 @@ import { createGame } from './game.js';
 import { createGameUI } from './game-ui.js';
 import { createVRUI } from './vr-ui.js';
 import { createScoreboard } from './scoreboard.js';
+import { createAiTuning } from './ai.js';
+import { createAiPlayer } from './ai-player.js';
+import { createSounds } from './sounds.js';
 
 // Build number, shown in the help panel and the VR wrist menu so it's easy
 // to tell which version actually loaded. Keep in step with the ?v= numbers
 // in index.html.
-const BUILD = '4.0';
+const BUILD = '5.0';
 const buildEl = document.getElementById('build');
 if (buildEl) buildEl.textContent = BUILD;
 
@@ -100,6 +103,7 @@ const ballSet = createBallSet({ surface: table.surface, world, envMap });
 
 let ballInHand = null;    // created below, once the camera exists
 let game = null;          // game flow (js/game.js), created below
+let sounds = null;        // js/sounds.js, created below
 // R / A / X re-rack: practice only (during a game it would wipe the rack;
 // use the menu's New game instead).
 function rerack() {
@@ -107,6 +111,7 @@ function rerack() {
   if (ballInHand) ballInHand.abort();
   world.rack();
   ballSet.reset();
+  if (sounds) sounds.onRack();
 }
 // Ball in hand after a scratch / foul is decided by js/game.js.
 
@@ -122,6 +127,8 @@ rig.add(camera);
 // --- Controls ------------------------------------------------------------------------
 const settings = loadSettings();
 const cueTuning = createCueTuning();
+const aiTuning = createAiTuning();      // live copy, edited by the desktop tuning panel
+sounds = createSounds({ world, surface: table.surface, camera, renderer, settings, build: BUILD });
 let shotLog;
 try { shotLog = new ShotLog(window.localStorage); } catch { shotLog = new ShotLog(null); }
 
@@ -132,6 +139,7 @@ const vr = createVRLocomotion({
 });
 const cueControl = createCueControl({
   renderer, camera, surface: table.surface, world, desktop, vr, settings, cueTuning, shotLog,
+  onShot: (strike, info) => sounds.onShot(strike, info),
 });
 vr.setStickFilter(cueControl.isStickBlocked);
 ballInHand = createBallInHand({
@@ -147,11 +155,18 @@ cueControl.attachBallInHand(ballInHand);
 const vignette = createVignette({ camera });
 
 // --- Game flow: rules, turns, menus, scoreboard (Phase 4) ------------------------------
-game = createGame({ world, ballSet, ballInHand, settings });
+game = createGame({ world, ballSet, ballInHand, settings, onRack: () => sounds.onRack() });
 const scoreboard = createScoreboard();
 scene.add(scoreboard.group);
-const vrUi = createVRUI({ renderer, scene, camera, surface: table.surface, world, game, settings });
+const vrUi = createVRUI({ renderer, scene, camera, surface: table.surface, world, game, settings, onClick: () => sounds.click() });
 createGameUI({ game, settings });
+// The CPU opponent (Phase 5): thinks, places, calls and shoots on its turns.
+const aiPlayer = createAiPlayer({ surface: table.surface, world, ballSet, game, aiTuning, shotLog });
+// Desktop button clicks (game menus, player panel; not the tuning panel).
+document.addEventListener('click', (e) => {
+  const t = e.target;
+  if (t && t.closest && t.closest('button') && !t.closest('#debug-panel')) sounds.click();
+});
 const updateScoreboard = () => scoreboard.update(game.view());
 game.onChange(updateScoreboard);
 settings.onChange(updateScoreboard);
@@ -170,6 +185,7 @@ const toggle = (field) => () => { P()[field] = !P()[field]; settings.changed(); 
 const GUIDE_NAMES = { full: 'Full', short: 'Short', off: 'Off' };
 const menu = createWristMenu({
   renderer,
+  onClick: () => sounds.click(),
   getScale: () => P().textScale,
   title: (page) => (page === 'settings' ? `Settings: ${P().name}` : `${P().name}  ·  build ${BUILD}`),
   pages: {
@@ -209,6 +225,10 @@ const menu = createWristMenu({
           if (p.seated) p.seatedLift = vr.measureSeatedLift();
           settings.changed();
         },
+      },
+      {
+        label: () => `Sound: ${settings.sound ? 'On' : 'Off'}`,
+        action: () => { settings.sound = !settings.sound; settings.changed(); },
       },
       { label: () => `${P().name}'s settings  ▸`, action: () => menu.showPage('settings') },
       { label: () => 'Close', action: () => menu.close() },
@@ -259,7 +279,7 @@ function replayLastShot() {
   return true;
 }
 const debugPanel = createDebugPanel({
-  world, renderer, cueTuning, onReplay: replayLastShot, getLastShot: () => shotLog.last(),
+  world, renderer, cueTuning, aiTuning, onReplay: replayLastShot, getLastShot: () => shotLog.last(),
 });
 if (params.has('nopanel')) document.getElementById('debug-panel').classList.add('collapsed');
 
@@ -274,7 +294,7 @@ if (params.has('cam')) {
 if (params.has('debughooks')) {
   const v = new THREE.Vector3();
   window.__pool = {
-    world, cueControl, shotLog, settings, renderer, camera, cueTuning, game, vrUi,
+    world, cueControl, shotLog, settings, renderer, camera, cueTuning, game, vrUi, aiPlayer, aiTuning, sounds,
     get ballInHand() { return ballInHand; },
     // Physics (x, y) on the cloth -> page pixel coordinates.
     toScreen(x, y) {
@@ -346,6 +366,10 @@ function frameStep(time) {
   // Cue after the balls: it needs this frame's head/hand poses and ball
   // positions. Time in seconds for stroke-speed tracking.
   cueControl.update(time / 1000, dt);
+  // The CPU's turn: a few ms of thinking per frame, then its cue animation.
+  aiPlayer.update(dt);
+  // Sounds: listener follows the head; rolling loop volume.
+  sounds.update(dt);
   // Game prompts / turn banner / pocket markers (after the controllers moved).
   vrUi.update(dt, time / 1000);
   // Comfort vignette (VR only): follows stick walking / smooth turning.

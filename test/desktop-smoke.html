@@ -50,8 +50,10 @@
       const doc = win.document;
       const menuEl = doc.getElementById('game-menu');
       log(menuEl && menuEl.style.display !== 'none' && P.game.isBlocking(), 'startup menu shows on load and blocks shooting');
-      const aiBtn = [...menuEl.querySelectorAll('button')].find((b) => b.textContent.includes('AI'));
-      log(aiBtn && aiBtn.disabled, 'vs AI button is there and disabled');
+      const aiBtn = menuEl.querySelector('.gm-opp[data-opp="ai"]');
+      log(aiBtn && !aiBtn.disabled, 'vs AI button is there and enabled');
+      menuEl.querySelector('.gm-opp[data-opp="human"]').click();     // 2 PLAYER for the steps below
+      await frames(1);
       menuEl.querySelector('.gm-practice').click();
       await frames(3);
       log(menuEl.style.display === 'none' && P.game.isPractice(), 'Practice starts a free table');
@@ -163,6 +165,32 @@
       log(['handoff', 'play', 'placing', 'over'].includes(vw.phase), `next step after the break: ${vw.phase}`);
       const hud = doc.getElementById('hud');
       log(hud.style.display !== 'none' && hud.textContent.includes(vw.names[1]), 'HUD shows the players');
+
+      // 7. vs AI: the CPU breaks by itself (thinks, cue animation, strike),
+      //    and the player's cue is blocked meanwhile.
+      win.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'm' }));
+      await frames(2);
+      menuEl.querySelector('.gm-opp[data-opp="ai"]').click();
+      menuEl.querySelector('.gm-ai[data-ai="easy"]').click();
+      await frames(1);
+      const cpuBtn = menuEl.querySelector('[data-first="1"]');
+      log(cpuBtn.textContent.startsWith('CPU'), `who breaks shows the CPU ("${cpuBtn.textContent}")`);
+      cpuBtn.click();
+      await frames(2);
+      log(P.game.view().phase === 'ai' && P.game.isBlocking() && P.settings.activePlayer === 0,
+        'CPU turn: no handoff prompt, the player\'s cue is put away, Player 1 settings stay');
+      const before2 = P.world.shotNumber;
+      for (let i = 0; i < 60 * 6 && P.world.shotNumber === before2; i++) await frame();
+      log(P.world.shotNumber === before2 + 1 && P.shotLog.last().strike.speed > 5, `CPU broke (logged speed ${P.shotLog.last().strike.speed.toFixed(2)} m/s)`);
+      P.world.runUntilStopped();
+      await frames(2);
+      await sleep(900);
+      await frames(2);
+      const v3 = P.game.view();
+      log(['ai', 'play', 'placing', 'over'].includes(v3.phase) && v3.overlay !== 'handoff', `after the CPU's break: ${v3.phase} — "${v3.line}"`);
+      // Leave the saved menu choice as it was.
+      P.game.backToMenu();
+      P.game.setOpponent('human');
     } catch (e) {
       log(false, `error: ${e.message}`);
     }

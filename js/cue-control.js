@@ -96,12 +96,12 @@ export function createCueControl({
     ballCenter.set(b.x, R, -b.y);
   }
 
-  function takeShot(strike, hand = null) {
+  function takeShot(strike, hand = null, info = {}) {
     if (!canShoot()) return false;
     shotLog.add(captureShot(world, strike));
     world.strike(strike);
     armed = false;
-    onShot(strike);
+    onShot(strike, info);        // info.miscue: for the miscue sound (js/sounds.js)
     if (hand) pulse(hand, 0.25 + 0.75 * Math.min(1, strike.speed / cueTuning.maxBallSpeed), 60);
     return true;
   }
@@ -342,11 +342,12 @@ export function createCueControl({
         spinSide: hit.side, spinVert: hit.vert,
       };
       if (strike.speed > 0) {
-        if (isMiscue(hit.side, hit.vert, limit())) {
+        const mis = isMiscue(hit.side, hit.vert, limit());
+        if (mis) {
           strike = miscue(strike, cueTuning);
           pulse(back, 1, 120);
         }
-        takeShot(strike, back);
+        takeShot(strike, back, { miscue: mis });
       } else if (!twoHand.touched) {
         twoHand.touched = true;          // a gentle touch: tick, no shot
         pulse(back, 0.1, 10);

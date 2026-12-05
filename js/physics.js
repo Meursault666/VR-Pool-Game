@@ -264,9 +264,11 @@ function makeSegment([ax, ay], [bx, by]) {
 //   'shotStart'    { cueSpeed, spinSide, spinVert }   strike() was called
 //   'firstContact' { ballId }      first object ball the cue ball touched
 //                                   this shot (fires at most once per shot)
-//   'rail'         { ballId, afterFirstContact }   a ball hit a cushion.
+//   'rail'         { ballId, afterFirstContact, speed, x, y }   a ball hit a
+//                                   cushion (speed = into the cushion).
 //                                   afterFirstContact is true once the cue
 //                                   ball has touched any object ball.
+//   'collision'    { a, b, speed, x, y }   any ball-ball hit (for sound)
 //   'pocket'       { ballId, pocketId, pocketKind, order }   ball dropped.
 //                                   order = 1, 2, 3... within the shot.
 //   'cuePocketed'  { pocketId }    the cue ball dropped (scratch); also
@@ -677,6 +679,12 @@ export class World {
       b.x += b.vx * rewind; b.y += b.vy * rewind;
     }
 
+    // For sound: every ball-ball hit with its closing speed (no effect on
+    // the simulation; nothing listens during AI look-ahead).
+    if (this.listeners.has('collision')) {
+      this.emit('collision', { a: a.id, b: b.id, speed: vn, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    }
+
     const shot = this.shot;
     if (shot && shot.firstContact === null && (a.id === CUE || b.id === CUE)) {
       shot.firstContact = a.id === CUE ? b.id : a.id;
@@ -761,7 +769,7 @@ export class World {
         shot.railAfterFirstContact = true;
         shot.railBallsAfterContact.add(b.id);
       }
-      if (vIn > 0.01) this.emit('rail', { ballId: b.id, afterFirstContact: after });
+      if (vIn > 0.01) this.emit('rail', { ballId: b.id, afterFirstContact: after, speed: vIn, x: b.x, y: b.y });
     }
   }
 

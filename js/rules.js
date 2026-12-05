@@ -109,6 +109,20 @@ export class EightBall {
 
   get open() { return this.groups[0] === null; }
 
+  // An independent copy (the AI judges simulated shots with it).
+  clone() {
+    const c = new EightBall({ options: this.options, breaker: this.breaker });
+    c.current = this.current;
+    c.groups = [...this.groups];
+    c.isBreak = this.isBreak;
+    c.onTable = new Set(this.onTable);
+    c.calledPocket = this.calledPocket;
+    c.over = this.over;
+    c.winner = this.winner;
+    c.shots = this.shots;
+    return c;
+  }
+
   // Balls of the player's group still on the table (null while open).
   remaining(player) {
     const g = this.groups[player];
@@ -125,6 +139,14 @@ export class EightBall {
   target(player = this.current) {
     if (this.onEight(player)) return 'eight';
     return this.groups[player] || 'any';
+  }
+
+  // Ball ids the player may legally hit first right now.
+  legalTargets(player = this.current) {
+    const t = this.target(player);
+    if (t === 'eight') return [EIGHT];
+    const on = [...this.onTable].sort((a, b) => a - b);
+    return t === 'any' ? on.filter((id) => id !== EIGHT) : on.filter((id) => groupOf(id) === t);
   }
 
   // Does the current shooter have to call a pocket before shooting?

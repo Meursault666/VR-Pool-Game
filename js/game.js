@@ -18,11 +18,18 @@
 //              'shot'     balls rolling
 //              'settling' shot over; result shown while the drop animation ends
 //              'over'     rack finished: REMATCH / BACK TO MENU
+//              'ai'       vs AI: the CPU's turn (js/ai-player.js thinks,
+//                         places the cue ball, calls and shoots); the
+//                         player's cue is put away
 //
 // Player settings follow the turn: when the turn passes, activePlayer
 // switches as the handoff prompt appears, so the READY panel, the
 // teleport/vignette/guide and the text size are already the next player's.
 // The manual switch in the wrist menu / Player panel still works.
+//
+// vs AI (Phase 5): the person is always player 0 (Player 1's settings) and
+// the CPU is player 1. No handoff prompts: after the CPU's turn the person
+// just plays on.
 //
 // Rematch: the break ALTERNATES (the player who didn't break last rack
 // breaks). Session score survives rematches; Back to menu clears it.
@@ -30,10 +37,11 @@
 
 import { CUE } from './physics.js';
 import { EightBall, makeRuleOptions, rulesLabel, describeResult, TOGGLES, RULE_PRESETS } from './rules.js';
+import { AI_LEVEL_NAMES } from './ai.js';
 
 const SETTLE_MS = 700;      // let pocket drop animations finish before moving on
 
-export function createGame({ world, ballSet, ballInHand, settings }) {
+export function createGame({ world, ballSet, ballInHand, settings, onRack = () => {} }) {
   const st = {
     mode: 'none',
     menuOpen: true,
@@ -46,10 +54,22 @@ export function createGame({ world, ballSet, ballInHand, settings }) {
     pockets: {},           // ballId -> pocketId during the current shot
     token: 0,              // invalidates pending timers when a new rack starts
     lastWinner: null,
+    vsAI: false,           // this match is against the CPU (player 1)
+    aiLevel: 'medium',
+    aiTurn: 0,             // counts CPU turns (js/ai-player.js starts once per turn)
+    aiHand: null,          // ball in hand for the CPU's turn
   };
   const listeners = new Set();
   const changed = () => { for (const fn of listeners) fn(); };
-  const names = () => settings.players.map((p, i) => p.name || `Player ${i + 1}`);
+  // The CPU's name, during a match or as the menu would start one.
+  const isAI = () => (st.mode === 'match' ? st.vsAI : settings.game.opponent === 'ai');
+  const levelNow = () => (st.mode === 'match' ? st.aiLevel : settings.game.aiLevel);
+  const cpuName = () => `CPU — ${AI_LEVEL_NAMES[levelNow()] || 'Medium'}`;
+  const names = () => {
+    const n = settings.players.map((p, i) => p.name || `Player ${i + 1}`);
+    if (isAI()) n[1] = cpuName();
+    return n;
+  };
 
   // --- rules options from the saved menu choices -----------------------------------
   function options() {
@@ -72,6 +92,11 @@ export function createGame({ world, ballSet, ballInHand, settings }) {
     changed();
   }
   function setAiLevel(level) { settings.game.aiLevel = level; settings.changed(); changed(); }
+  function setOpponent(who) {
+    settings.game.opponent = who === 'ai' ? 'ai' : 'human';
+    settings.changed();
+    changed();
+  }
 
   function setActive(player) {
     if (settings.activePlayer !== player) { settings.activePlayer = player; settings.changed(); }
@@ -84,11 +109,18 @@ export function createGame({ world, ballSet, ballInHand, settings }) {
     world.rack();
     ballSet.reset();
     st.pockets = {};
+    onRack();
   }
 
   function startMatch(breaker, { keepScore = false } = {}) {
     freshTable();
-    if (!keepScore) st.score = [0, 0];
+    if (!keepScore) {
+      st.score = [0, 0];
+      // Opponent and level are fixed for the session (rematches keep them).
+      st.vsAI = settings.game.opponent === 'ai';
+      st.aiLevel = AI_LEVEL_NAMES[settings.game.aiLevel] ? settings.game.aiLevel : 'medium';
+    }
+    if (st.vsAI) setActive(0);
     st.mode = 'match';
     st.menuOpen = false;
     st.game = new EightBall({ options: options(), breaker });
@@ -133,6 +165,14 @@ export function createGame({ world, ballSet, ballInHand, settings }) {
 
   // --- turn flow -----------------------------------------------------------------------
   function handoff(player, hand) {
+    if (st.vsAI) {
+      // No passing the headset: the CPU just takes its turn, and the person
+      // plays straight on after it.
+      st.handoffTo = player;
+      if (player === 1) aiTurn(hand);
+      else beginTurn(hand);
+      return;
+    }
     st.phase = 'handoff';
     st.handoffTo = player;
     st.pendingHand = hand;
@@ -158,6 +198,26 @@ export function createGame({ world, ballSet, ballInHand, settings }) {
     afterPlaced();
   }
 
+  function aiTurn(hand) {
+    st.pendingHand = null;
+    st.phase = 'ai';
+    st.aiHand = hand;
+    st.aiTurn++;
+    changed();
+  }
+  // What js/ai-player.js needs; null when it is not the CPU's move (or the
+  // menu is up: the CPU waits).
+  function aiState() {
+    if (st.mode !== 'match' || !st.vsAI || st.phase !== 'ai' || st.menuOpen || !st.game) return null;
+    return { turn: st.aiTurn, token: st.token, hand: st.aiHand, rules: st.game, level: st.aiLevel };
+  }
+  function aiCall(id) {
+    if (st.phase !== 'ai' || !st.game) return false;
+    st.game.callPocket(id);
+    changed();
+    return true;
+  }
+
   function afterPlaced() {
     st.phase = st.game && st.game.needsCall() ? 'call' : 'play';
     changed();
@@ -179,7 +239,7 @@ export function createGame({ world, ballSet, ballInHand, settings }) {
   // --- physics events ------------------------------------------------------------------
   world.on('shotStart', () => {
     st.pockets = {};
-    if (st.mode === 'match' && st.phase === 'play') { st.phase = 'shot'; changed(); }
+    if (st.mode === 'match' && (st.phase === 'play' || st.phase === 'ai')) { st.phase = 'shot'; changed(); }
   });
   world.on('pocket', (e) => { st.pockets[e.ballId] = e.pocketId; });
   world.on('shotEnd', (ev) => {
@@ -212,8 +272,10 @@ export function createGame({ world, ballSet, ballInHand, settings }) {
       changed();
       return;
     }
-    if (res.continues) beginTurn(null);
-    else handoff(res.next, res.ballInHand);
+    if (res.continues) {
+      if (st.vsAI && st.game.current === 1) aiTurn(null);
+      else beginTurn(null);
+    } else handoff(res.next, res.ballInHand);
   }
 
   // --- queries for the UI / input -------------------------------------------------------
@@ -264,6 +326,14 @@ export function createGame({ world, ballSet, ballInHand, settings }) {
       rulesText: rulesLabel(opts),
       menuRules: options(),
       aiLevel: settings.game.aiLevel,
+      opponent: settings.game.opponent,
+      vsAI: isAI(),                      // this match (or the menu's choice) is vs the CPU
+      cpuTurn: st.mode === 'match' && st.vsAI && st.phase === 'ai',
+      cpuName: cpuName(),
+      // The menu shows what a NEW game would be (a match may be running).
+      menuVsAI: settings.game.opponent === 'ai',
+      menuCpuName: `CPU — ${AI_LEVEL_NAMES[settings.game.aiLevel] || 'Medium'}`,
+      menuNames: settings.players.map((p, i) => p.name || `Player ${i + 1}`),
       canResume: st.mode !== 'none',
       names: n,
     };
@@ -273,7 +343,9 @@ export function createGame({ world, ballSet, ballInHand, settings }) {
     view, isBlocking, overlay,
     startMatch, rematch, startPractice, openMenu, closeMenu, backToMenu,
     ready, callPocket, onBallInHand,
-    setRulesBase, setToggle, setAiLevel,
+    setRulesBase, setToggle, setAiLevel, setOpponent,
+    aiState, aiCall,
+    isMenuOpen: () => st.menuOpen,
     isMatch: () => st.mode === 'match',
     isPractice: () => st.mode === 'practice',
     canRerack: () => st.mode === 'practice',

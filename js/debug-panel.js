@@ -5,7 +5,8 @@
 //
 // When a set of values feels right, copy them from the "Copy values" button
 // into TUNING_DEFAULTS in js/physics.js (physics) and CUE_TUNING_DEFAULTS in
-// js/cue-math.js (cue) to make them permanent.
+// js/cue-math.js (cue), and AI_TUNING_DEFAULTS in js/ai.js (CPU levels), to
+// make them permanent.
 //
 // Shot log: "Replay last shot" puts the balls back and re-plays the last
 // shot exactly; "Copy shot JSON" copies it for a bug report.
@@ -17,6 +18,7 @@
 
 import { TUNING_DEFAULTS } from './physics.js';
 import { CUE_TUNING_DEFAULTS } from './cue-math.js';
+import { AI_TUNING_DEFAULTS } from './ai.js';
 
 // Cue feel sliders (edit the live CUE tuning object).
 // [key, label, min, max, step, help]
@@ -43,7 +45,16 @@ const SLIDERS = [
   ['cushionFriction', 'Cushion friction μ', 0.0, 0.45, 0.01, 'how much english bends rebounds'],
 ];
 
-export function createDebugPanel({ world, renderer, cueTuning, onReplay, getLastShot }) {
+// CPU opponent sliders, per level (edit the live AI tuning object).
+// [key, label, min, max, step, help]
+const AI_LEVEL_SLIDERS = [
+  ['aimSigmaDeg', 'aim wobble (deg)', 0, 4, 0.05, 'gaussian aim error; lower = more accurate'],
+  ['speedError', 'speed wobble', 0, 0.5, 0.01, 'gaussian speed error (fraction)'],
+  ['safetyBelow', 'plays safe below make chance', 0, 0.6, 0.01, 'Medium/Hard: if no shot is this likely, play a safety'],
+];
+const AI_LEVELS = ['easy', 'medium', 'hard'];
+
+export function createDebugPanel({ world, renderer, cueTuning, aiTuning = null, onReplay, getLastShot }) {
   const panel = document.createElement('div');
   panel.id = 'debug-panel';
   panel.innerHTML = `
@@ -53,6 +64,7 @@ export function createDebugPanel({ world, renderer, cueTuning, onReplay, getLast
       <div class="dp-physics"></div>
       <div class="dp-section">Cue</div>
       <div class="dp-cue"></div>
+      <div class="dp-ai"></div>
     </div>
     <div class="dp-buttons">
       <button type="button" data-act="reset">Reset defaults</button>
@@ -93,6 +105,17 @@ export function createDebugPanel({ world, renderer, cueTuning, onReplay, getLast
   }
   addSliders(panel.querySelector('.dp-physics'), SLIDERS, world.tuning, TUNING_DEFAULTS);
   addSliders(panel.querySelector('.dp-cue'), CUE_SLIDERS, cueTuning, CUE_TUNING_DEFAULTS);
+  if (aiTuning) {
+    const box = panel.querySelector('.dp-ai');
+    for (const lv of AI_LEVELS) {
+      const h = document.createElement('div');
+      h.className = 'dp-section';
+      h.textContent = `CPU — ${lv[0].toUpperCase()}${lv.slice(1)}`;
+      box.appendChild(h);
+      const list = AI_LEVEL_SLIDERS.filter(([k]) => lv !== 'easy' || k !== 'safetyBelow');   // Easy never plays safe
+      addSliders(box, list.map(([k, l, ...rest]) => [k, `${lv}: ${l}`, ...rest]), aiTuning[lv], AI_TUNING_DEFAULTS[lv]);
+    }
+  }
   const refresh = () => inputs.forEach((i) => i.show());
 
   panel.querySelector('[data-act="reset"]').addEventListener('click', () => {
@@ -121,7 +144,9 @@ export function createDebugPanel({ world, renderer, cueTuning, onReplay, getLast
   });
   panel.querySelector('[data-act="copy"]').addEventListener('click', async (e) => {
     const text = '// physics TUNING\n' + SLIDERS.map(([k]) => `  ${k}: ${world.tuning[k]},`).join('\n')
-      + '\n// CUE tuning\n' + CUE_SLIDERS.map(([k]) => `  ${k}: ${cueTuning[k]},`).join('\n');
+      + '\n// CUE tuning\n' + CUE_SLIDERS.map(([k]) => `  ${k}: ${cueTuning[k]},`).join('\n')
+      + (aiTuning ? '\n// AI tuning (js/ai.js AI_TUNING_DEFAULTS)\n' + AI_LEVELS.map((lv) => `  ${lv}: { ${AI_LEVEL_SLIDERS
+        .filter(([k]) => lv !== 'easy' || k !== 'safetyBelow').map(([k]) => `${k}: ${aiTuning[lv][k]}`).join(', ')} },`).join('\n') : '');
     try {
       await navigator.clipboard.writeText(text);
       e.target.textContent = 'Copied!';

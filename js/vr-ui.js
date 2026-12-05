@@ -26,7 +26,7 @@ const PW = 1024;               // big panel canvas width (px)
 const PANEL_M = 0.9;           // big panel width (m)
 const DIST = 1.0;              // big panel distance from the head (m)
 
-export function createVRUI({ renderer, scene, camera, surface, world, game, settings }) {
+export function createVRUI({ renderer, scene, camera, surface, world, game, settings, onClick = () => {} }) {
   const scale = () => settings.player().textScale;
 
   // ===========================================================================
@@ -71,13 +71,15 @@ export function createVRUI({ renderer, scene, camera, surface, world, game, sett
     label(PW / 2, y + 30, 'VR POOL', { size: 64, color: '#ffd08a', align: 'center', bold: true });
     y += 100;
     label(40, y + 35, 'Game', { color: '#c9a66b' });
-    btn(220, y, 360, 70, '2 PLAYER', () => {}, { selected: true });
-    btn(600, y, 384, 70, 'vs AI — coming soon', null, { enabled: false });
+    btn(220, y, 360, 70, '2 PLAYER', () => game.setOpponent('human'), { selected: !v.menuVsAI });
+    btn(600, y, 384, 70, 'vs AI', () => game.setOpponent('ai'), { selected: v.menuVsAI });
     y += 90;
-    label(40, y + 35, 'AI level', { color: '#c9a66b' });
-    ['easy', 'medium', 'hard'].forEach((lv, i) => btn(220 + i * 255, y, 240, 64,
-      lv[0].toUpperCase() + lv.slice(1), () => game.setAiLevel(lv), { selected: v.aiLevel === lv, dim: true }));
-    y += 100;
+    if (v.menuVsAI) {
+      label(40, y + 35, 'AI level', { color: '#c9a66b' });
+      ['easy', 'medium', 'hard'].forEach((lv, i) => btn(220 + i * 255, y, 240, 64,
+        lv[0].toUpperCase() + lv.slice(1), () => game.setAiLevel(lv), { selected: v.aiLevel === lv }));
+      y += 100;
+    }
     label(40, y + 35, 'Rules', { color: '#c9a66b' });
     btn(220, y, 360, 70, 'CASUAL', () => game.setRulesBase('casual'), { selected: r.base === 'casual' });
     btn(600, y, 384, 70, 'REGULATION', () => game.setRulesBase('regulation'), { selected: r.base === 'regulation' });
@@ -95,13 +97,15 @@ export function createVRUI({ renderer, scene, camera, surface, world, game, sett
       y += 72;
     }
     y += 20;
-    label(40, y + 30, `Players: ${v.names[0]}  ·  ${v.names[1]}`, { size: 36 });
+    const mn = v.menuNames;
+    label(40, y + 30, v.menuVsAI ? `Player: ${mn[0]}  ·  vs ${v.menuCpuName}` : `Players: ${mn[0]}  ·  ${mn[1]}`, { size: 36 });
     label(40, y + 74, 'Rename them on the 2D page (before Enter VR).', { size: 28, color: '#a8957c' });
     y += 120;
     label(PW / 2, y + 20, 'Who’s playing first? (they break)', { size: 40, color: '#ffd08a', align: 'center' });
     y += 50;
-    btn(40, y, 462, 100, v.names[0], () => game.startMatch(0), { big: true, size: 46 });
-    btn(522, y, 462, 100, v.names[1], () => game.startMatch(1), { big: true, size: 46 });
+    const first = v.menuVsAI ? [`You (${mn[0]})`, v.menuCpuName] : mn;
+    btn(40, y, 462, 100, first[0], () => game.startMatch(0), { big: true, size: 46 });
+    btn(522, y, 462, 100, first[1], () => game.startMatch(1), { big: true, size: 46 });
     y += 125;
     btn(40, y, v.canResume ? 462 : 944, 70, 'Practice (no rules)', () => game.startPractice());
     if (v.canResume) btn(522, y, 462, 70, 'Back to game', () => game.closeMenu());
@@ -255,6 +259,7 @@ export function createVRUI({ renderer, scene, camera, surface, world, game, sett
       bctx.fillStyle = '#f0e2cc';
       const line = v.phase === 'call' ? 'Call the 8: point at a pocket, pull the trigger'
         : v.phase === 'placing' ? (v.placingRegion === 'kitchen' ? 'Place the cue ball behind the line' : 'Ball in hand: place the cue ball')
+        : v.cpuTurn ? `${v.cpuName} is thinking…`
         : v.line;
       bctx.fillText(line || '', 30, 145, 964);
     }
@@ -266,7 +271,7 @@ export function createVRUI({ renderer, scene, camera, surface, world, game, sett
       && (v.mode === 'match' || v.mode === 'practice');
     banner.visible = show;
     if (!show) { bannerYaw = null; bannerPitch = null; return; }
-    const key = JSON.stringify([v.mode, v.current, v.players, v.line, v.phase, v.isBreak, v.placingRegion]);
+    const key = JSON.stringify([v.mode, v.current, v.players, v.line, v.phase, v.isBreak, v.placingRegion, v.cpuTurn]);
     if (key !== bannerKey) { bannerKey = key; drawBanner(v); }
     // Lazy follow: yaw eases toward the head's yaw; stays above eye level.
     camera.getWorldPosition(_head);
@@ -378,14 +383,14 @@ export function createVRUI({ renderer, scene, camera, surface, world, game, sett
     if (v.overlay === 'menu' || v.overlay === 'handoff' || v.overlay === 'over') {
       if (hand && !wristOpen()) {
         const it = itemUnderRay(setRay(hand));
-        if (it && !it.none) { it.onClick(); pulse(hand, 0.35, 25); }
+        if (it && !it.none) { it.onClick(); pulse(hand, 0.35, 25); onClick(); }
       }
       return true;
     }
     if (v.overlay === 'call') {
       if (hand) {
         const id = markerUnderRay(setRay(hand));
-        if (id >= 0) { game.callPocket(id); pulse(hand, 0.35, 25); } else pulse(hand, 0.1, 15);
+        if (id >= 0) { game.callPocket(id); pulse(hand, 0.35, 25); onClick(); } else pulse(hand, 0.1, 15);
       }
       return true;
     }
@@ -429,7 +434,7 @@ export function createVRUI({ renderer, scene, camera, surface, world, game, sett
     }
     if (big) {
       const key = JSON.stringify([v.overlay, v.menuRules, v.rulesText, v.aiLevel, v.names, v.line, v.handoffTo,
-        v.pendingHand, v.players, v.canResume, v.winner]);
+        v.pendingHand, v.players, v.canResume, v.winner, v.menuVsAI, v.menuCpuName, v.menuNames]);
       if (key !== drawKey) { drawKey = key; rebuild(v); }
       panelRoot.scale.setScalar(Math.min(1.25, scale()));
     }

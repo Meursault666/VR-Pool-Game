@@ -1,17 +1,19 @@
 # VR Pool
 
 A VR pool (billiards) game for the Meta Quest 3 browser, built with
-Three.js and WebXR. Two players pass one headset back and forth.
+Three.js and WebXR. Two players pass one headset back and forth, or one
+plays against the CPU.
 
-**Current state: Phase 4 (build 4.0), rules + pass-and-play.** A full game of
-8-ball for two people sharing one headset: a startup menu, real rules with
-fouls (Casual or Regulation, plus house-rule toggles), a handoff prompt on
-every turn change, per-player settings that swap with the turn, and a
-scoreboard on the wall. Underneath: a regulation 9 ft table, real ball
-physics, ONE simple cue scheme in VR and on desktop (**point to aim, hold
-trigger, pull back, release**), teleport and a comfort vignette, an aim guide,
-a wrist menu, seated/standing, haptics, and a shot log with replay.
-The AI opponent (Phase 5), sound and decoration are not built yet.
+**Current state: Phase 5 (build 5.0), AI opponent + sound.** 8-ball for two
+people sharing one headset, or **vs AI** at Easy / Medium / Hard: a startup
+menu, real rules with fouls (Casual or Regulation, plus house-rule toggles),
+a handoff prompt on every turn change (2 player), per-player settings that
+swap with the turn, a scoreboard on the wall, and table sounds. Underneath: a
+regulation 9 ft table, real ball physics, ONE simple cue scheme in VR and on
+desktop (**point to aim, hold trigger, pull back, release**), walking or
+teleport and a comfort vignette, an aim guide, a wrist menu,
+seated/standing, haptics, and a shot log with replay. Decoration is not
+built yet.
 
 There is no build step and no npm: the files in this folder are the whole site
 (Node is only needed to run the physics tests from a terminal, and even that
@@ -34,7 +36,10 @@ the import map in `index.html`.
 | `js/player-panel.js` | Desktop Player panel: switch / rename players, per-player settings |
 | `js/physics.js` | **Ball physics.** Pure JS, no Three.js, deterministic. Holds the `TUNING` defaults and documents the events API |
 | `js/rules.js` | **8-ball rules.** Pure JS (no Three.js, no DOM): shot summaries in, fouls / groups / turn / win out, plus the plain-language result lines |
-| `js/game.js` | Game flow around the rules: menu state, turns, handoff, ball in hand, calling the 8, rematch, session score |
+| `js/ai.js` | **The CPU opponent's brain.** Pure JS: shot search, make chances, headless look-ahead with the real physics and rules, safeties, ball-in-hand spots. Holds `AI_TUNING_DEFAULTS` |
+| `js/ai-player.js` | The CPU at the table: thinks a few ms per frame, places the cue ball, calls the 8, animates its own cue and shoots |
+| `js/sounds.js` | Table sounds from the physics events (Web Audio, positioned at the table); files in `Sounds/` |
+| `js/game.js` | Game flow around the rules: menu state, turns, handoff, CPU turns, ball in hand, calling the 8, rematch, session score |
 | `js/game-ui.js` | Desktop startup menu, HUD scoreboard, handoff / rack-over prompts |
 | `js/vr-ui.js` | VR menu / handoff / rack-over panels, turn banner, pocket picker for calling the 8 |
 | `js/scoreboard.js` | The scoreboard on the wall (canvas texture) |
@@ -47,14 +52,16 @@ the import map in `index.html`.
 | `js/spin-picker.js` | Desktop spin picker and the spin diagram drawing |
 | `js/shot-log.js` | Saves the last 50 shots (table layout + strike + tuning) and replays them exactly |
 | `js/settings.js` | Saved settings: cue mode + two player profiles (one JSON object in localStorage) |
-| `js/debug-panel.js` | Desktop tuning sliders (physics + cue), FPS / speed readout, last-shot summary, replay |
+| `js/debug-panel.js` | Desktop tuning sliders (physics, cue, CPU levels), FPS / speed readout, last-shot summary, replay |
 | `js/textures.js` | Procedural canvas textures, including the numbered balls (there are no image files) |
+| `Sounds/*.mp3` | The sound files (made in ElevenLabs). A missing file is just silent |
 | `test/physics.test.js` | Headless physics tests (`node test/physics.test.js`) |
 | `test/cue.test.js` | Cue math, aim guide and replay tests (`node test/cue.test.js`) |
 | `test/player.test.js` | Player profiles, settings migration, ball-in-hand spot rules (`node test/player.test.js`) |
 | `test/rules.test.js` | 8-ball rules: scripted shot sequences (`node test/rules.test.js`) |
-| `test/run.html` | Runs all four test files in a browser |
-| `test/desktop-smoke.html` | Loads the real game and plays desktop shots, ball in hand and the start of an 8-ball game with simulated input |
+| `test/ai.test.js` | CPU opponent: legal targets, make rates per level, safeties, ball in hand, full AI-vs-AI racks (`node test/ai.test.js`) |
+| `test/run.html` | Runs all five test files in a browser |
+| `test/desktop-smoke.html` | Loads the real game and plays desktop shots, ball in hand, the start of an 8-ball game and a CPU break with simulated input |
 | `js/package.json`, `test/package.json` | Only tell Node these `.js` files are ES modules. No dependencies |
 
 ## Playing a game
@@ -62,8 +69,8 @@ the import map in `index.html`.
 The **startup menu** shows when the page loads (on the 2D page, and as a big
 panel if you're already in VR):
 
-- **2 PLAYER**, or **vs AI** (greyed out, "coming soon" until Phase 5; its
-  Easy / Medium / Hard choice is already there and remembered).
+- **2 PLAYER**, or **vs AI** with its level: **Easy / Medium / Hard**
+  (remembered).
 - **Rules: CASUAL or REGULATION**, with three house-rule toggles under them
   (ball in hand on any foul, call the pocket on the 8, rail after contact
   required). Picking a preset sets the toggles; changing a toggle shows
@@ -71,7 +78,7 @@ panel if you're already in VR):
 - **Player names** (default "Player 1" / "Player 2"; type them on the 2D page,
   they stay in that browser only).
 - **Who's playing first?** One button per player: that player breaks and the
-  game starts.
+  game starts. vs AI the buttons read "You (Player 1)" and "CPU — Medium".
 - **Practice (no rules):** the free table from Phase 3 (re-rack, move the cue
   ball any time).
 
@@ -104,6 +111,57 @@ rematches and reset on Back to menu.
 
 During a game, re-rack (R / A / X) and "move cue ball" (B) are off; they
 work in Practice.
+
+### vs AI (js/ai.js, js/ai-player.js)
+
+You are Player 1 (Player 1's settings the whole match); the CPU is called
+"CPU — Easy / Medium / Hard" on the scoreboard, banner and result lines. No
+handoff prompts: on the CPU's turn your cue is put away, it "thinks" for
+about a second ("CPU — Hard is thinking…"), then its own cue slides in behind
+the cue ball, settles on the line, draws back (further for harder shots),
+strokes and follows through. It breaks firmly with a little randomness,
+calls its pocket on the 8 (Regulation), and takes ball in hand itself.
+Rematch alternates the break; racks won vs the CPU carry over the same way.
+The menu (wrist menu / `M`) pauses it.
+
+It plays fair: same physics, same rules, and its shot is the same
+`{ direction, speed, spin }` a person's cue makes, logged like any shot.
+Difficulty is only how well it **chooses** and how much its **execution
+wobbles** (gaussian aim / speed / spin error, added after it decides):
+
+| | Easy | Medium | Hard |
+|---|---|---|---|
+| Aim wobble (sigma) | 2.5° | 0.8° | 0.25° |
+| Speed wobble | 35% | 15% | 6% |
+| Chooses | randomly among the easier half of its shots | among its 3 best | the best |
+| Look-ahead (real physics, judged by the rules) | none | 10 shots | 26 shots + speeds / follow / draw, and it centers its aim in the window that actually drops |
+| Position play (where the cue ball stops) | no | some | a lot |
+| Safeties when nothing is on | never | yes | yes |
+| Banks | no | no | one-rail |
+
+Every level still misses: in the tests Hard makes a 45 cm + 45 cm straight-in
+shot about 97% of the time and the same from 1.1 m + 1.1 m about half the
+time; Easy makes the short one about a quarter of the time. The sliders for
+each level (aim wobble, speed wobble, when to play safe) are in the tuning
+panel; **Copy values** includes them, for `AI_TUNING_DEFAULTS` in `js/ai.js`.
+
+Choices made where the spec left room: **no aim guide for the CPU** (you just
+watch it shoot); **ball in hand is placed instantly** (the cue ball appears
+where it wants it when it finishes thinking). The search runs a few
+milliseconds per frame during the thinking pause, so it never hitches the
+frame; on desktop Hard decides in about 50 ms of work.
+
+### Sounds (js/sounds.js)
+
+Cue hit (soft / hard by speed), a separate break sound on the first hard
+shot of a rack, miscue (realistic cue), ball-on-ball clicks and clacks by
+impact speed, cushions, pocket drops (a rattle when a ball comes in fast), a
+quiet rolling loop that grows with what's moving, the rack being set up, and
+a click on menu buttons. Each table sound comes from where it happened.
+**Sound on / off** is in the wrist menu and the Player panel (shared by both
+players). Browsers only start audio after a click or Enter VR. The files are
+`Sounds/<name>.mp3`; replace one with a new file of the same name to change
+it, or delete it to silence it.
 
 ### Rules (js/rules.js)
 
@@ -159,7 +217,7 @@ kitchen backwards is allowed (no "must shoot out of the kitchen" rule).
 
 - **Left stick click:** wrist menu. Point with the other controller, pull its
   trigger to choose: new game / menu, switch player, cue (simple / realistic), aim guide
-  (full / short / off), move cue ball, seated / standing, and the current
+  (full / short / off), move cue ball, seated / standing, sound on / off, and the current
   player's settings page (movement, turning, vignette, guide lines and colors,
   text size).
 - **Left stick:** walk, or teleport (push forward to aim the arc, let go to
@@ -184,9 +242,12 @@ Two players share the headset, so comfort and readability settings are kept
 per player: movement (walk / teleport), turning (snap / smooth), comfort
 vignette (off / low / medium / high), aim guide (full / short / off), guide
 lines (thin / thick), guide colors (normal / high contrast) and text size.
-Player 2 starts with the comfort preset (teleport, vignette, thick
-high-contrast guide, large text). During a game the settings follow the turn
-automatically; the wrist menu / desktop Player panel can still switch by hand.
+Player 2 starts with the comfort preset (vignette, thick high-contrast
+guide, large text) and, since Phase 5, **walks with the stick like Player 1**
+(teleport is still one switch away in the settings). Saved settings from
+before Phase 5 that still had Player 2 on teleport are moved to walk once.
+During a game the settings follow the turn automatically; the wrist menu /
+desktop Player panel can still switch by hand.
 
 Players are called "Player 1" and "Player 2" in the code. To use your names,
 type them into the Name box on the Player panel (the 2D page before entering
@@ -261,12 +322,26 @@ node test/player.test.js
 node test/rules.test.js
 ```
 
+```powershell
+node test/ai.test.js
+```
+
 Without Node, start the local server (above) and open
-<http://localhost:8000/test/run.html>. It runs all four test files in the
+<http://localhost:8000/test/run.html>. It runs all five test files in the
 browser. <http://localhost:8000/test/desktop-smoke.html> loads the real game
 and, with simulated mouse and key input, checks the startup menu, cancels a
 shot, takes one, replays it, places the cue ball by hand, then starts an
-8-ball game (handoff, READY, break) and checks the rules took over.
+8-ball game (handoff, READY, break) and checks the rules took over, and
+finally starts a game vs the CPU and checks it breaks by itself.
+
+The AI tests use the real physics and rules with a seeded random generator
+(same result every run): the CPU only ever aims at a legal ball, Hard pots a
+straight-in ball nearly every time and Easy measurably less, Hard still
+misses long ones, Medium and Hard find a legal safety when snookered, ball in
+hand is always placed legally (anywhere and behind the line), it calls the
+pocket it shoots the 8 into, and complete AI-vs-AI racks (every level, both
+presets) finish through the rules with the table and the rules agreeing on
+every ball.
 
 The rules tests feed scripted shot sequences to `js/rules.js`: open table
 and group assignment, every foul, ball in hand anywhere vs behind the line,
@@ -331,6 +406,24 @@ loaded (also in the title of the VR wrist menu). Every script is loaded with
 the build number attached, so a new build never runs with old cached
 scripts. When releasing, bump the `?v=` numbers in `index.html` and `BUILD` in
 `js/main.js` together.
+
+## Phase 5 acceptance checklist (AI opponent)
+
+- [ ] Menu: vs AI starts a game at each difficulty
+- [ ] Easy is beatable and misses visibly; Hard pots most open balls
+      and occasionally runs several in a row
+- [ ] AI cue animates; you can follow what it's aiming at
+- [ ] AI fouls sometimes (scratch, wrong ball) and rules apply to it
+- [ ] Ball in hand: AI places the cue ball itself, legally, with a makeable
+      shot (also behind the line in Casual, anywhere in Regulation)
+- [ ] No handoff prompts vs AI; Player 1's settings stay all match
+- [ ] Hard decides within about a second on the Quest, no hitching; 72 Hz kept
+- [ ] Scoreboard and banner show "CPU — Easy/Medium/Hard"; rematch and
+      session score work vs the CPU
+- [ ] Player 2 walks by default (old saves with teleport moved to walk)
+- [ ] Sounds play (cue, balls, cushions, pockets, break, rack, menu) and the
+      Sound switch turns them off
+- [ ] AI tests pass headless (including full AI-vs-AI racks); all tests green
 
 ## Phase 4 acceptance checklist (rules + pass-and-play)
 

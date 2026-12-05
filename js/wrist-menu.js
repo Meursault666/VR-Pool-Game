@@ -19,7 +19,7 @@ const ROW_H = 84;
 const TITLE_H = 70;
 const PAD = 16;
 
-export function createWristMenu({ renderer, pages, title = () => 'VR Pool', getScale = () => 1 }) {
+export function createWristMenu({ renderer, pages, title = () => 'VR Pool', getScale = () => 1, onClick = () => {} }) {
   const maxRows = Math.max(...Object.values(pages).map((p) => p.length));
   const H = TITLE_H + maxRows * ROW_H + PAD;
   const canvas = document.createElement('canvas');
@@ -153,6 +153,7 @@ export function createWristMenu({ renderer, pages, title = () => 'VR Pool', getS
     const r = rowUnderRay(hand);
     if (r >= 0) {
       rows()[r].action();
+      onClick();
       dirty = true;
       const act = hand.source && hand.source.gamepad && hand.source.gamepad.hapticActuators;
       if (act && act[0] && act[0].pulse) act[0].pulse(0.3, 20);

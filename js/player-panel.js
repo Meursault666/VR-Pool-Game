@@ -41,6 +41,10 @@ export function createPlayerPanel({ settings, onPlaceCueBall }) {
         <option value="simple">Simple</option>
         <option value="realistic">Realistic (experimental, VR)</option>
       </select></label>
+      <label class="pp-row pp-shared"><span>Sound (both players)</span><select class="pp-sound">
+        <option value="on">On</option>
+        <option value="off">Off</option>
+      </select></label>
       <button type="button" class="pp-place">Place cue ball (B)</button>
     </div>`;
   document.body.appendChild(panel);
@@ -87,6 +91,8 @@ export function createPlayerPanel({ settings, onPlaceCueBall }) {
   }
   const cueSel = panel.querySelector('.pp-cue');
   cueSel.addEventListener('change', () => { settings.cueMode = cueSel.value; settings.changed(); });
+  const soundSel = panel.querySelector('.pp-sound');
+  soundSel.addEventListener('change', () => { settings.sound = soundSel.value === 'on'; settings.changed(); });
   panel.querySelector('.pp-place').addEventListener('click', (e) => { onPlaceCueBall(); e.target.blur(); });
 
   function refreshButtons() {
@@ -106,6 +112,7 @@ export function createPlayerPanel({ settings, onPlaceCueBall }) {
       sel.value = String(i >= 0 ? i : 0);
     }
     cueSel.value = settings.cueMode;
+    soundSel.value = settings.sound ? 'on' : 'off';
     document.body.style.setProperty('--ts', String(p.textScale));
   }
   settings.onChange(refresh);

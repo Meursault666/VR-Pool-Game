@@ -34,7 +34,7 @@ test('fresh load: simple cue, player 1 active, comfort preset on player 2', () =
   check(s.activePlayer === 0 && s.player() === s.players[0], 'player 1 not active');
   const [a, b] = s.players;
   check(a.move === 'walk' && a.turn === 'snap' && a.vignette === 0 && a.aimGuide === 'full', 'player 1 defaults');
-  check(b.move === 'teleport' && b.turn === 'snap' && b.vignette > 0 && b.aimGuide === 'full'
+  check(b.move === 'walk' && b.turn === 'snap' && b.vignette > 0 && b.aimGuide === 'full'
     && b.guideThick && b.guideContrast && b.textScale > 1, 'player 2 defaults');
   return 'defaults correct';
 });
@@ -44,8 +44,20 @@ test('Phase 3 settings migrate (old two-handed default -> simple cue)', () => {
   const s = loadSettings(st);
   check(s.cueMode === 'simple', 'old cue mode should become simple');
   for (const p of s.players) check(p.aimGuide === 'off' && p.seated && p.seatedLift === 0.5, 'old values not carried over');
-  check(s.players[1].move === 'teleport', 'player 2 lost its preset');
+  check(s.players[1].vignette > 0 && s.players[1].textScale > 1, 'player 2 lost its preset');
   return 'aim guide off, seated + lift carried to both players';
+});
+
+test('Player 2 walks by default; old saves with teleport move to walk once', () => {
+  const old = { v: 2, players: [{}, { move: 'teleport', vignette: 0.4 }] };
+  const st = fakeStorage({ 'vrpool.settings.v2': JSON.stringify(old) });
+  const s = loadSettings(st);
+  check(s.players[1].move === 'walk' && s.players[1].vignette === 0.4, 'old teleport default not moved to walk');
+  s.players[1].move = 'teleport';           // chosen again on purpose: keep it
+  s.changed();
+  check(loadSettings(st).players[1].move === 'teleport', 'a new teleport choice was overwritten');
+  check(loadSettings(st).sound === true, 'sound should default to on');
+  return 'walk by default, later choices kept';
 });
 
 test('save -> reload round trip, and switching player', () => {

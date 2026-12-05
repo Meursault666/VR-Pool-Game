@@ -1,7 +1,7 @@
 // game-ui.js
 // -----------------------------------------------------------------------------
 // Desktop (2D page) side of the game flow in js/game.js:
-//   #game-menu    startup menu: 2 PLAYER / vs AI (coming soon) + AI level,
+//   #game-menu    startup menu: 2 PLAYER / vs AI + AI level,
 //                 Casual / Regulation + house-rule toggles, player names,
 //                 "who's playing first" (starts the game), Practice.
 //                 This is also what the Quest shows before Enter VR, so it's
@@ -28,10 +28,10 @@ export function createGameUI({ game, settings }) {
     <div class="gm-card">
       <h1>VR Pool</h1>
       <div class="gm-row"><span class="gm-k">Game</span>
-        <button type="button" class="gm-sel on" data-mode="2p">2 PLAYER</button>
-        <button type="button" class="gm-sel" disabled title="The AI opponent arrives in Phase 5">vs AI &mdash; coming soon</button>
+        <button type="button" class="gm-sel gm-opp" data-opp="human">2 PLAYER</button>
+        <button type="button" class="gm-sel gm-opp" data-opp="ai">vs AI</button>
       </div>
-      <div class="gm-row"><span class="gm-k">AI level</span>
+      <div class="gm-row gm-ai-row"><span class="gm-k">AI level</span>
         <button type="button" class="gm-sel gm-ai" data-ai="easy">Easy</button>
         <button type="button" class="gm-sel gm-ai" data-ai="medium">Medium</button>
         <button type="button" class="gm-sel gm-ai" data-ai="hard">Hard</button>
@@ -49,6 +49,7 @@ export function createGameUI({ game, settings }) {
       <div class="gm-row"><span class="gm-k">Players</span>
         <input type="text" maxlength="20" class="gm-name" data-p="0">
         <input type="text" maxlength="20" class="gm-name" data-p="1">
+        <span class="gm-cpu"></span>
       </div>
       <div class="gm-first">Who&rsquo;s playing first? <small>(they break)</small></div>
       <div class="gm-row gm-start">
@@ -64,6 +65,7 @@ export function createGameUI({ game, settings }) {
   document.body.appendChild(menu);
   menu.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); });
 
+  for (const b of menu.querySelectorAll('.gm-opp')) b.addEventListener('click', () => game.setOpponent(b.dataset.opp));
   for (const b of menu.querySelectorAll('.gm-ai')) b.addEventListener('click', () => game.setAiLevel(b.dataset.ai));
   for (const b of menu.querySelectorAll('.gm-base')) b.addEventListener('click', () => game.setRulesBase(b.dataset.base));
   for (const c of menu.querySelectorAll('[data-t]')) c.addEventListener('change', () => game.setToggle(c.dataset.t, c.checked));
@@ -114,8 +116,11 @@ export function createGameUI({ game, settings }) {
 
   // --- rendering --------------------------------------------------------------------------
   function refreshNames() {
+    const v = game.view();
     const n = settings.players.map((p, i) => p.name || `Player ${i + 1}`);
-    for (const b of menu.querySelectorAll('[data-first]')) b.textContent = n[Number(b.dataset.first)];
+    // vs AI: "You (name)" and the CPU.
+    const label = v.menuVsAI ? [`You (${n[0]})`, v.menuCpuName] : n;
+    for (const b of menu.querySelectorAll('[data-first]')) b.textContent = label[Number(b.dataset.first)];
   }
 
   function ballsHTML(p) {
@@ -137,7 +142,12 @@ export function createGameUI({ game, settings }) {
     // Menu
     menu.style.display = v.menuOpen ? '' : 'none';
     if (v.menuOpen) {
+      for (const b of menu.querySelectorAll('.gm-opp')) b.classList.toggle('on', b.dataset.opp === v.opponent);
       for (const b of menu.querySelectorAll('.gm-ai')) b.classList.toggle('on', b.dataset.ai === v.aiLevel);
+      menu.querySelector('.gm-ai-row').style.display = v.menuVsAI ? '' : 'none';
+      // vs AI: only Player 1's name is typed; the CPU has its own.
+      menu.querySelector('.gm-name[data-p="1"]').style.display = v.menuVsAI ? 'none' : '';
+      menu.querySelector('.gm-cpu').textContent = v.menuVsAI ? `vs ${v.menuCpuName}` : '';
       for (const b of menu.querySelectorAll('.gm-base')) b.classList.toggle('on', b.dataset.base === v.menuRules.base);
       for (const c of menu.querySelectorAll('[data-t]')) c.checked = !!v.menuRules[c.dataset.t];
       menu.querySelector('.gm-custom').textContent = v.rulesText.includes('custom') ? 'Custom' : '';
@@ -161,6 +171,7 @@ export function createGameUI({ game, settings }) {
       }).join('');
       const line = v.phase === 'call' ? 'Call the 8: click a pocket marker.'
         : v.phase === 'placing' ? (v.placingRegion === 'kitchen' ? 'Place the cue ball behind the head string.' : 'Ball in hand: place the cue ball.')
+        : v.cpuTurn ? `${v.line ? `${v.line} ` : ''}${v.cpuName} is thinking…`
         : v.line;
       hud.innerHTML = `<div class="hud-top">8-ball &middot; ${esc(v.rulesText)} <button type="button" class="hud-menu">Menu (M)</button></div>${rows}
         <div class="hud-line">${esc(line || '')}</div>`;

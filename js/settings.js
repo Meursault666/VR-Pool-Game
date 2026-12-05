@@ -3,7 +3,8 @@
 // Saved preferences (localStorage), as ONE JSON object:
 //
 //   {
-//     v: 2,
+//     v: 3,                              (2 = builds 3.x-4.x; same shape)
+//     sound: bool,                       shared: sound effects on/off
 //     cueMode: 'simple' | 'realistic',   shared: how the cue works
 //     activePlayer: 0 | 1,               whose profile is in use right now
 //     players: [ profile, profile ]      one per player, see PLAYER_DEFAULTS
@@ -35,8 +36,9 @@ const OLD_KEY = 'vrpool.settings.v1';   // Phase 3 (flat object)
 //   seated        seated play: lift the viewpoint to standing height
 //   seatedLift    meters, measured when this player picks Seated
 //
-// Player 2 starts with the comfort preset (teleport, vignette, bold guide,
-// large text). Everything stays adjustable per player.
+// Player 2 starts with a comfort preset (vignette, bold guide, large text)
+// but the same movement as Player 1 (walk; teleport was harder to use).
+// Everything stays adjustable per player.
 export const PLAYER_DEFAULTS = Object.freeze([
   Object.freeze({
     name: 'Player 1', move: 'walk', turn: 'snap', vignette: 0,
@@ -44,7 +46,7 @@ export const PLAYER_DEFAULTS = Object.freeze([
     seated: false, seatedLift: 0.45,
   }),
   Object.freeze({
-    name: 'Player 2', move: 'teleport', turn: 'snap', vignette: 0.7,
+    name: 'Player 2', move: 'walk', turn: 'snap', vignette: 0.7,
     aimGuide: 'full', guideThick: true, guideContrast: true, textScale: 1.4,
     seated: false, seatedLift: 0.45,
   }),
@@ -91,10 +93,12 @@ function migrateV1(old) {
 //   rulesBase     'casual' | 'regulation'   preset (see js/rules.js)
 //   ballInHand, callEight, railRequired      house-rule toggles; null = use
 //                                            the preset's value
-//   aiLevel       'easy' | 'medium' | 'hard' (vs AI arrives in Phase 5)
-// Missing in Phase 3.1 saves: they just get these defaults.
+//   aiLevel       'easy' | 'medium' | 'hard'
+//   opponent      'human' (2 PLAYER) | 'ai' (vs the CPU, Phase 5)
+// Missing in older saves: they just get these defaults.
 export const GAME_DEFAULTS = Object.freeze({
   rulesBase: 'casual', ballInHand: null, callEight: null, railRequired: null, aiLevel: 'medium',
+  opponent: 'human',
 });
 export const AI_LEVELS = ['easy', 'medium', 'hard'];
 
@@ -102,6 +106,7 @@ function cleanGame(raw) {
   const g = { ...GAME_DEFAULTS };
   if (!raw || typeof raw !== 'object') return g;
   if (raw.rulesBase === 'regulation') g.rulesBase = 'regulation';
+  if (raw.opponent === 'ai') g.opponent = 'ai';
   for (const k of ['ballInHand', 'callEight', 'railRequired']) if (typeof raw[k] === 'boolean') g[k] = raw[k];
   if (AI_LEVELS.includes(raw.aiLevel)) g.aiLevel = raw.aiLevel;
   return g;
@@ -129,7 +134,11 @@ export function loadSettings(storage = globalThis.localStorage ?? null) {
     activePlayer: raw.activePlayer === 1 ? 1 : 0,
     players: PLAYER_DEFAULTS.map((d, i) => cleanProfile(Array.isArray(raw.players) ? raw.players[i] : null, d)),
     game: cleanGame(raw.game),
+    sound: raw.sound !== false,          // shared: sound effects on/off
   };
+  // Saves from before build 5.0 (v 2) still carry the old Player 2 default
+  // of teleport; move them to walk once. A choice made after that sticks.
+  if (raw.v === 2 && s.players[1].move === 'teleport') s.players[1].move = 'walk';
 
   const listeners = new Set();
   Object.defineProperties(s, {
@@ -138,7 +147,9 @@ export function loadSettings(storage = globalThis.localStorage ?? null) {
     // Persist without notifying (e.g. typing a name).
     save: {
       value: () => {
-        const plain = { v: 2, cueMode: s.cueMode, activePlayer: s.activePlayer, players: s.players, game: s.game };
+        const plain = {
+          v: 3, cueMode: s.cueMode, activePlayer: s.activePlayer, players: s.players, game: s.game, sound: s.sound,
+        };
         try { if (storage) storage.setItem(KEY, JSON.stringify(plain)); } catch { /* blocked */ }
       },
     },
