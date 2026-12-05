@@ -46,6 +46,16 @@
         pointerId: 1, bubbles: true, ...extra,
       }));
 
+      // 0. The startup menu is up and blocks the cue; Practice starts a free table.
+      const doc = win.document;
+      const menuEl = doc.getElementById('game-menu');
+      log(menuEl && menuEl.style.display !== 'none' && P.game.isBlocking(), 'startup menu shows on load and blocks shooting');
+      const aiBtn = [...menuEl.querySelectorAll('button')].find((b) => b.textContent.includes('AI'));
+      log(aiBtn && aiBtn.disabled, 'vs AI button is there and disabled');
+      menuEl.querySelector('.gm-practice').click();
+      await frames(3);
+      log(menuEl.style.display === 'none' && P.game.isPractice(), 'Practice starts a free table');
+
       // 1. Aim at the 1 ball.
       const apex = P.world.balls[1];
       const target = P.toScreen(apex.x, apex.y);
@@ -117,6 +127,42 @@
       const c = P.world.balls[0];
       log(!bih.isActive() && c.active && Math.hypot(c.x - spot.x, c.y - spot.y) < 0.02,
         `cue ball placed by click at (${c.x.toFixed(2)}, ${c.y.toFixed(2)})`);
+
+      // 6. 8-ball: M opens the menu, "Player 2" breaks -> handoff prompt,
+      //    Enter = READY, break with the mouse, the rules take over.
+      win.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'm' }));
+      await frames(2);
+      log(menuEl.style.display !== 'none', 'M opens the game menu');
+      menuEl.querySelector('[data-first="1"]').click();
+      await frames(2);
+      const promptEl = doc.getElementById('game-prompt');
+      log(P.game.overlay() === 'handoff' && promptEl.style.display !== 'none' && P.settings.activePlayer === 1,
+        `handoff prompt for the breaker, settings switched to player 2 ("${promptEl.querySelector('h2')?.textContent}")`);
+      win.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter' }));
+      await frames(2);
+      log(P.game.view().phase === 'play' && !P.game.isBlocking(), 'READY lets the breaker shoot');
+      win.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'b' }));
+      await frames(2);
+      log(!P.ballInHand.isActive(), 'B (move cue ball) is off during a game');
+      const a2 = P.world.balls[1];
+      const t2 = P.toScreen(a2.x, a2.y);
+      ev('pointermove', t2.x, t2.y);
+      await frames(2);
+      const before = P.world.shotNumber;
+      ev('pointerdown', t2.x, t2.y, { button: 0, buttons: 1 });
+      for (let k = 1; k <= 8; k++) { ev('pointermove', t2.x, t2.y + 40 * k, { held: true }); await frame(); }
+      ev('pointerup', t2.x, t2.y + 320);
+      await frames(2);
+      log(P.world.shotNumber === before + 1, 'break taken');
+      P.world.runUntilStopped();
+      await frames(2);
+      log(P.game.view().phase === 'settling', `rules judged the break: "${P.game.view().line}"`);
+      await sleep(900);
+      await frames(2);
+      const vw = P.game.view();
+      log(['handoff', 'play', 'placing', 'over'].includes(vw.phase), `next step after the break: ${vw.phase}`);
+      const hud = doc.getElementById('hud');
+      log(hud.style.display !== 'none' && hud.textContent.includes(vw.names[1]), 'HUD shows the players');
     } catch (e) {
       log(false, `error: ${e.message}`);
     }

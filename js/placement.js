@@ -14,12 +14,15 @@ const BALL_GAP = 0.001;
 // Why the cue ball can't go at (x, y), or null if the spot is fine.
 //   balls  World.balls
 //   geo    World.geo (halfLength, halfWidth, R, pockets)
-// Returns 'off table' | 'pocket' | 'ball' | null.
-export function cueBallSpotProblem(balls, geo, x, y) {
+//   region 'anywhere' (default) | 'kitchen' = behind the head string (the
+//          ball's center on or behind the line; Casual rules after a scratch)
+// Returns 'off table' | 'kitchen' | 'pocket' | 'ball' | null.
+export function cueBallSpotProblem(balls, geo, x, y, region = 'anywhere') {
   const R = geo.R;
   if (!Number.isFinite(x) || !Number.isFinite(y)) return 'off table';
   // Whole ball on the cloth, inside the cushion noses.
   if (Math.abs(x) > geo.halfLength - R || Math.abs(y) > geo.halfWidth - R) return 'off table';
+  if (region === 'kitchen' && x > geo.headString) return 'kitchen';
   // Not in (or hanging over) a pocket mouth: keep the ball's edge outside
   // the capture circle the physics uses.
   for (const p of geo.pockets) {

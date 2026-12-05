@@ -25,7 +25,8 @@ import * as THREE from 'three';
 import { CUE } from './physics.js';
 import { cueBallSpotProblem } from './placement.js';
 
-export function createBallInHand({ renderer, camera, surface, world, ballSet, onChange = () => {} }) {
+export function createBallInHand({ renderer, camera, surface, world, ballSet, onChange = () => {},
+  canHandStart = () => true }) {
   const R = world.R;
   const okColor = new THREE.Color(0xffffff);
   const badColor = new THREE.Color(0xff3030);
@@ -41,9 +42,21 @@ export function createBallInHand({ renderer, camera, surface, world, ballSet, on
   ghost.visible = false;
   surface.add(ghost);
 
+  // Casual rules after a scratch: the cue ball goes behind the head string.
+  // A light patch over that end of the cloth shows where it may go.
+  const g = world.geo;
+  const kitchenLen = g.headString + g.halfLength;
+  const kitchen = new THREE.Mesh(
+    new THREE.PlaneGeometry(kitchenLen, 2 * g.halfWidth).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.12, depthWrite: false }));
+  kitchen.position.set(-g.halfLength + kitchenLen / 2, 0.001, 0);
+  kitchen.visible = false;
+  surface.add(kitchen);
+
   const state = {
     active: false,
     cancelable: false,
+    region: 'anywhere',      // 'anywhere' | 'kitchen' (see placement.js)
     saved: null,             // { x, y } of the cue ball when started by hand
     x: 0, y: 0, valid: false, onCloth: false,
     vrHand: null,            // hand chosen for placing in VR (null = right)
@@ -52,9 +65,12 @@ export function createBallInHand({ renderer, camera, surface, world, ballSet, on
 
   function isActive() { return state.active; }
 
-  // start({ cancelable }) — cancelable = started by hand (not a scratch).
-  function start({ cancelable = true } = {}) {
+  // start({ cancelable, region }) — cancelable = started by hand (not after
+  // a scratch / foul). region: 'anywhere' or 'kitchen' (behind the head string).
+  function start({ cancelable = true, region = 'anywhere' } = {}) {
     if (state.active || !world.allAsleep()) return false;
+    state.region = region === 'kitchen' ? 'kitchen' : 'anywhere';
+    kitchen.visible = state.region === 'kitchen';
     const cue = world.balls[CUE];
     state.saved = cue.active ? { x: cue.x, y: cue.y } : null;
     state.cancelable = cancelable && !!state.saved;
@@ -75,6 +91,7 @@ export function createBallInHand({ renderer, camera, surface, world, ballSet, on
     ballSet.reset();
     state.active = false;
     ghost.visible = false;
+    kitchen.visible = false;
     onChange(false);
   }
 
@@ -89,10 +106,15 @@ export function createBallInHand({ renderer, camera, surface, world, ballSet, on
   function abort() {
     state.active = false;
     ghost.visible = false;
+    kitchen.visible = false;
     onChange(false);
   }
 
-  function toggle() { return state.active ? cancel() : start({ cancelable: true }); }
+  // Hand-started (B key, menus): only when the game allows it (practice).
+  function toggle() {
+    if (state.active) return cancel();
+    return canHandStart() ? start({ cancelable: true }) : false;
+  }
 
   // Candidate spot from a point on the cloth (surface-local Three.js coords).
   function setCandidate(local) {
@@ -100,7 +122,7 @@ export function createBallInHand({ renderer, camera, surface, world, ballSet, on
     state.x = local.x;
     state.y = -local.z;
     state.onCloth = true;
-    state.valid = !cueBallSpotProblem(world.balls, world.geo, state.x, state.y);
+    state.valid = !cueBallSpotProblem(world.balls, world.geo, state.x, state.y, state.region);
     ghost.position.set(state.x, 0, -state.y);
     const c = state.valid ? okColor : badColor;
     ball.material.color.copy(c);
@@ -190,6 +212,7 @@ export function createBallInHand({ renderer, camera, surface, world, ballSet, on
   return {
     start, cancel, abort, toggle, confirm, isActive, updateVR, handleSelect,
     isCancelable: () => state.active && state.cancelable,
+    getRegion: () => state.region,
     // For tests: place by physics coordinates as if pointing there.
     pointAt(x, y) { setCandidate(new THREE.Vector3(x, 0, -y)); return state.valid; },
   };

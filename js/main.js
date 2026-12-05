@@ -47,11 +47,15 @@ import { createDebugPanel } from './debug-panel.js';
 import { createBallInHand } from './ball-in-hand.js';
 import { createVignette } from './vignette.js';
 import { createPlayerPanel, vignetteName } from './player-panel.js';
+import { createGame } from './game.js';
+import { createGameUI } from './game-ui.js';
+import { createVRUI } from './vr-ui.js';
+import { createScoreboard } from './scoreboard.js';
 
 // Build number, shown in the help panel and the VR wrist menu so it's easy
 // to tell which version actually loaded. Keep in step with the ?v= numbers
 // in index.html.
-const BUILD = '3.3';
+const BUILD = '4.0';
 const buildEl = document.getElementById('build');
 if (buildEl) buildEl.textContent = BUILD;
 
@@ -95,21 +99,16 @@ const world = new World({ tuning: createTuning() });
 const ballSet = createBallSet({ surface: table.surface, world, envMap });
 
 let ballInHand = null;    // created below, once the camera exists
+let game = null;          // game flow (js/game.js), created below
+// R / A / X re-rack: practice only (during a game it would wipe the rack;
+// use the menu's New game instead).
 function rerack() {
+  if (game && !game.canRerack()) return;
   if (ballInHand) ballInHand.abort();
   world.rack();
   ballSet.reset();
 }
-
-// After a scratch: ball in hand (place the cue ball anywhere), once the
-// drop animation has played.
-world.on('shotEnd', () => {
-  if (world.balls[CUE].active) return;
-  setTimeout(() => {
-    if (world.balls[CUE].active || !world.allAsleep()) return;
-    ballInHand.start({ cancelable: false });
-  }, 700);
-});
+// Ball in hand after a scratch / foul is decided by js/game.js.
 
 // --- Player rig + camera ----------------------------------------------------------
 const rig = new THREE.Group();
@@ -137,10 +136,26 @@ const cueControl = createCueControl({
 vr.setStickFilter(cueControl.isStickBlocked);
 ballInHand = createBallInHand({
   renderer, camera, surface: table.surface, world, ballSet,
-  onChange: () => { if (menu) menu.refresh(); },
+  onChange: (active) => {
+    if (menu) menu.refresh();
+    if (game) game.onBallInHand(active);
+  },
+  // Picking the cue ball up by hand (B, menus) is for practice only.
+  canHandStart: () => !game || game.canMoveCueBall(),
 });
 cueControl.attachBallInHand(ballInHand);
 const vignette = createVignette({ camera });
+
+// --- Game flow: rules, turns, menus, scoreboard (Phase 4) ------------------------------
+game = createGame({ world, ballSet, ballInHand, settings });
+const scoreboard = createScoreboard();
+scene.add(scoreboard.group);
+const vrUi = createVRUI({ renderer, scene, camera, surface: table.surface, world, game, settings });
+createGameUI({ game, settings });
+const updateScoreboard = () => scoreboard.update(game.view());
+game.onChange(updateScoreboard);
+settings.onChange(updateScoreboard);
+updateScoreboard();
 
 // Seated / standing is per player (different people, different heights).
 function applyStance() {
@@ -160,6 +175,11 @@ const menu = createWristMenu({
   pages: {
     main: [
       {
+        label: () => (game.isMatch() || game.isPractice() ? 'New game / menu' : 'Game menu'),
+        action: () => { game.openMenu(); menu.close(); },
+      },
+      {
+        // During a game this follows the turn by itself; this is the override.
         label: () => `Player: ${P().name}  (switch)`,
         action: () => { settings.activePlayer = 1 - settings.activePlayer; settings.changed(); },
       },
@@ -172,8 +192,8 @@ const menu = createWristMenu({
         action: () => cueControl.cycleAimGuide(),
       },
       {
-        label: () => (!ballInHand.isActive() ? 'Move cue ball'
-          : ballInHand.isCancelable() ? 'Cancel moving cue ball' : 'Placing cue ball…'),
+        label: () => (ballInHand.isActive() ? (ballInHand.isCancelable() ? 'Cancel moving cue ball' : 'Placing cue ball…')
+          : game.canMoveCueBall() ? 'Move cue ball' : 'Move cue ball (practice only)'),
         action: () => {
           if (ballInHand.isActive()) ballInHand.cancel();
           else if (ballInHand.start({ cancelable: true })) menu.close();
@@ -216,14 +236,23 @@ const menu = createWristMenu({
     ],
   },
 });
-cueControl.attachMenu(menu);
+// The cue sees the wrist menu and the game prompts as one "menu": the cue is
+// put away while either is up, and a trigger goes to the wrist menu first,
+// then to the game's VR panels / pocket picker.
+vrUi.setWristOpen(() => menu.isOpen());
+cueControl.attachMenu({
+  isOpen: () => menu.isOpen() || game.isBlocking(),
+  handleSelect: (c) => menu.handleSelect(c) || vrUi.handleSelect(c),
+});
+game.onChange(() => menu.refresh());
 createPlayerPanel({ settings, onPlaceCueBall: () => ballInHand.toggle() });
 settings.onChange(() => { menu.refresh(); applyStance(); });
 
-// Shot log replay (desktop debug panel).
+// Shot log replay (desktop debug panel). Not during a game: the rules
+// would count the replay as a real shot.
 function replayLastShot() {
   const rec = shotLog.last();
-  if (!rec || !world.allAsleep()) return false;
+  if (!rec || !world.allAsleep() || game.isMatch()) return false;
   ballInHand.abort();
   replayShot(world, rec);
   ballSet.reset();
@@ -245,7 +274,7 @@ if (params.has('cam')) {
 if (params.has('debughooks')) {
   const v = new THREE.Vector3();
   window.__pool = {
-    world, cueControl, shotLog, settings, renderer, camera, cueTuning,
+    world, cueControl, shotLog, settings, renderer, camera, cueTuning, game, vrUi,
     get ballInHand() { return ballInHand; },
     // Physics (x, y) on the cloth -> page pixel coordinates.
     toScreen(x, y) {
@@ -258,6 +287,7 @@ if (params.has('debughooks')) {
 }
 
 if (params.has('autobreak')) {
+  game.startPractice();       // free table, so the rules don't get involved
   setTimeout(() => {
     const cue = world.balls[CUE];
     const apex = world.balls[1];
@@ -316,6 +346,8 @@ function frameStep(time) {
   // Cue after the balls: it needs this frame's head/hand poses and ball
   // positions. Time in seconds for stroke-speed tracking.
   cueControl.update(time / 1000, dt);
+  // Game prompts / turn banner / pocket markers (after the controllers moved).
+  vrUi.update(dt, time / 1000);
   // Comfort vignette (VR only): follows stick walking / smooth turning.
   vignette.update(dt, vr.getMotion(), settings.player().vignette, renderer.xr.isPresenting);
 

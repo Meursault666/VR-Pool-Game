@@ -7,11 +7,12 @@
 //     cueMode: 'simple' | 'realistic',   shared: how the cue works
 //     activePlayer: 0 | 1,               whose profile is in use right now
 //     players: [ profile, profile ]      one per player, see PLAYER_DEFAULTS
+//     game: { ... }                      startup-menu choices, see GAME_DEFAULTS
 //   }
 //
 // Two players share one headset, so comfort and readability settings are
-// per player. Switch players in the wrist menu (VR) or the Player panel
-// (desktop); Phase 4 will switch automatically on turn change.
+// per player. During a game activePlayer follows the turn (js/game.js);
+// the wrist menu / Player panel can still switch by hand.
 //
 // Pure module (no DOM, no Three.js): test/player.test.js runs it in Node
 // with a fake storage object.
@@ -86,6 +87,26 @@ function migrateV1(old) {
   };
 }
 
+// Startup-menu choices (Phase 4), shared by both players:
+//   rulesBase     'casual' | 'regulation'   preset (see js/rules.js)
+//   ballInHand, callEight, railRequired      house-rule toggles; null = use
+//                                            the preset's value
+//   aiLevel       'easy' | 'medium' | 'hard' (vs AI arrives in Phase 5)
+// Missing in Phase 3.1 saves: they just get these defaults.
+export const GAME_DEFAULTS = Object.freeze({
+  rulesBase: 'casual', ballInHand: null, callEight: null, railRequired: null, aiLevel: 'medium',
+});
+export const AI_LEVELS = ['easy', 'medium', 'hard'];
+
+function cleanGame(raw) {
+  const g = { ...GAME_DEFAULTS };
+  if (!raw || typeof raw !== 'object') return g;
+  if (raw.rulesBase === 'regulation') g.rulesBase = 'regulation';
+  for (const k of ['ballInHand', 'callEight', 'railRequired']) if (typeof raw[k] === 'boolean') g[k] = raw[k];
+  if (AI_LEVELS.includes(raw.aiLevel)) g.aiLevel = raw.aiLevel;
+  return g;
+}
+
 function read(storage, key) {
   try {
     const text = storage && storage.getItem(key);
@@ -107,6 +128,7 @@ export function loadSettings(storage = globalThis.localStorage ?? null) {
     cueMode: raw.cueMode === 'realistic' ? 'realistic' : 'simple',
     activePlayer: raw.activePlayer === 1 ? 1 : 0,
     players: PLAYER_DEFAULTS.map((d, i) => cleanProfile(Array.isArray(raw.players) ? raw.players[i] : null, d)),
+    game: cleanGame(raw.game),
   };
 
   const listeners = new Set();
@@ -116,7 +138,7 @@ export function loadSettings(storage = globalThis.localStorage ?? null) {
     // Persist without notifying (e.g. typing a name).
     save: {
       value: () => {
-        const plain = { v: 2, cueMode: s.cueMode, activePlayer: s.activePlayer, players: s.players };
+        const plain = { v: 2, cueMode: s.cueMode, activePlayer: s.activePlayer, players: s.players, game: s.game };
         try { if (storage) storage.setItem(KEY, JSON.stringify(plain)); } catch { /* blocked */ }
       },
     },

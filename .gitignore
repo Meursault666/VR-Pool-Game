@@ -2,6 +2,9 @@
 # (they mention people by name).
 phase*.txt
 
+# Local tool config (preview server for testing)
+.claude/
+
 # OS clutter
 Thumbs.db
 desktop.ini

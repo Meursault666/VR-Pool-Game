@@ -360,6 +360,26 @@ export class World {
     cue.py = cue.y;
   }
 
+  // Put an object ball back on the table (rules: a re-spotted 8). It goes on
+  // the foot spot, or if that is taken, as close behind it (toward the foot
+  // rail) as it fits; if the whole line is blocked, in front of the spot.
+  spotBall(id) {
+    const b = this.balls[id];
+    if (!b || id === CUE) return false;
+    resetBall(b);
+    const R = this.R;
+    const { footSpot, halfLength } = this.geo;
+    const free = (x) => this.balls.every((o) => o === b || !o.active
+      || (o.x - x) ** 2 + (o.y - footSpot.y) ** 2 >= (2 * R + 0.001) ** 2);
+    let x = footSpot.x;
+    const step = R / 4;
+    for (let tx = footSpot.x; tx <= halfLength - R; tx += step) if (free(tx)) { x = tx; break; }
+    if (!free(x)) for (let tx = footSpot.x; tx >= 0; tx -= step) if (free(tx)) { x = tx; break; }
+    b.x = b.px = x;
+    b.y = b.py = footSpot.y;
+    return true;
+  }
+
   // --- layouts (shot log / replay) ------------------------------------------
   // A layout is the resting state of every ball: [{ id, x, y, state }].
   // Only meaningful between shots (all balls asleep).
