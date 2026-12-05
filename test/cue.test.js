@@ -10,7 +10,7 @@
 import { World, createTuning, CUE } from '../js/physics.js';
 import {
   CUE_TUNING_DEFAULTS, strokeToBallSpeed, powerToBallSpeed, contactOffset,
-  StrokeTracker, predictAim, miscue, isMiscue,
+  StrokeTracker, predictAim, miscue, isMiscue, AngleFilter,
 } from '../js/cue-math.js';
 import { captureShot, replayShot, ShotLog } from '../js/shot-log.js';
 
@@ -127,6 +127,34 @@ test('stroke tracker: smoothed speed of a steady stroke is exact, jitter is damp
   // One-frame difference would be off by 0.004 m * 72 Hz = 0.29 m/s.
   check(err < 0.2, `jittery stroke off by ${fmt(err)} m/s`);
   return `±2 mm jitter -> speed error ${fmt(err, 3)} m/s (raw frame diff would be 0.288)`;
+});
+
+// --- aim smoothing ------------------------------------------------------------------
+test('aim filter: hand tremor is damped, a deliberate turn still arrives quickly', () => {
+  const f = new AngleFilter(T.aimSmoothing, T.aimResponse);
+  // Hold still at 30 deg with +-0.5 deg tremor at 72 Hz (deterministic noise).
+  let seed = 7;
+  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
+  const base = (30 * Math.PI) / 180;
+  let maxErr = 0;
+  let t = 0;
+  for (let i = 0; i < 144; i++, t += 1 / 72) {
+    const out = f.filter(base + rand() * (0.5 * Math.PI) / 180, t);
+    if (i > 36) maxErr = Math.max(maxErr, Math.abs(out - base));
+  }
+  check(deg(maxErr) < 0.2, `still hand: aim wanders ${fmt(deg(maxErr), 3)}° (tremor ±0.5°)`);
+  // Turn 40 deg in 0.25 s, then hold: within 1 deg of the target 0.25 s later.
+  const target = base + (40 * Math.PI) / 180;
+  for (let i = 0; i < 18; i++, t += 1 / 72) f.filter(base + ((target - base) * (i + 1)) / 18, t);
+  let out = 0;
+  for (let i = 0; i < 18; i++, t += 1 / 72) out = f.filter(target, t);
+  check(deg(Math.abs(out - target)) < 1, `after a turn the aim lags ${fmt(deg(Math.abs(out - target)), 2)}°`);
+  // Wrapping across +-180 deg doesn't spin the aim the long way round.
+  const w = new AngleFilter(1, 0);
+  w.filter(Math.PI - 0.01, 0);
+  const across = w.filter(-Math.PI + 0.01, 0.05);
+  check(Math.abs(Math.cos(across) + 1) < 1e-3, 'filter went the long way round at ±180°');
+  return `tremor ±0.5° -> ±${fmt(deg(maxErr), 3)}°; 40° turn settles within 1° in 0.25 s`;
 });
 
 // --- aim guide ----------------------------------------------------------------------

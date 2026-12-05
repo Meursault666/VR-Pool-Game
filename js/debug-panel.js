@@ -25,6 +25,8 @@ const CUE_SLIDERS = [
   ['onePullFull', 'VR pull-back for full power (m)', 0.1, 0.5, 0.01, 'simple cue: how far to pull the controller back'],
   ['onePowerCurve', 'Pull-back power curve', 0.8, 2.5, 0.05, 'higher = finer control of soft shots'],
   ['desktopPullFullPx', 'Desktop drag for full power (px)', 80, 500, 10, 'simple cue: mouse drag down for full power'],
+  ['aimSmoothing', 'VR aim smoothing (Hz, lower = steadier)', 0.1, 3, 0.05, 'how hard hand tremor is smoothed out'],
+  ['aimResponse', 'VR aim response (higher = less lag)', 0, 8, 0.1, 'how fast the aim catches up on purposeful turns'],
   ['strokeFullSpeed', 'Realistic: stroke speed for full power (m/s)', 1.0, 5.0, 0.1, 'lower = less effort for hard shots'],
   ['strokeCurve', 'Realistic: stroke power curve', 0.8, 2.5, 0.05, 'higher = finer control of soft shots'],
 ];

@@ -51,7 +51,7 @@ import { createPlayerPanel, vignetteName } from './player-panel.js';
 // Build number, shown in the help panel and the VR wrist menu so it's easy
 // to tell which version actually loaded. Keep in step with the ?v= numbers
 // in index.html.
-const BUILD = '3.2';
+const BUILD = '3.3';
 const buildEl = document.getElementById('build');
 if (buildEl) buildEl.textContent = BUILD;
 

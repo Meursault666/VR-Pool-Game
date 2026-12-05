@@ -44,6 +44,18 @@ export const CUE_TUNING_DEFAULTS = Object.freeze({
   // SIMPLE cue (desktop): pixels of mouse drag (down) for full power.
   desktopPullFullPx: 220,
 
+  // SIMPLE cue (VR) aim steadiness: the aim angle goes through a "1 Euro"
+  // filter: heavy smoothing while the hand is nearly still (kills tremor),
+  // light smoothing when it turns on purpose (no lag on big moves).
+  //   aimSmoothing  lower = steadier but laggier when barely moving
+  //                 (the filter's minimum cutoff, Hz)
+  //   aimResponse   higher = catches up faster on deliberate turns (beta)
+  aimSmoothing: 0.5,
+  aimResponse: 2.0,
+  // When the trigger is pulled, the aim is taken from this long BEFORE the
+  // pull (s), so the small jolt of squeezing the trigger doesn't move it.
+  aimFreezeLookback: 0.12,
+
   // Miscue (tip lands outside the miscue limit, realistic cue only): the ball
   // gets this fraction of the speed, no spin, and a small random deflection.
   miscueSpeedFactor: 0.25,
@@ -163,6 +175,38 @@ export class StrokeTracker {
       den += dt * dt;
     }
     return den > 1e-12 ? num / den : 0;
+  }
+}
+
+// --- aim smoothing ------------------------------------------------------------------
+
+// "1 Euro" filter (Casiez et al., 2012) for an ANGLE in radians: a low-pass
+// filter whose cutoff rises with speed, so slow jitter is smoothed hard and
+// fast deliberate motion passes with little lag. Angles are unwrapped, so
+// crossing +-pi is fine.
+export class AngleFilter {
+  constructor(minCutoff = 1, beta = 0, dCutoff = 1) {
+    this.minCutoff = minCutoff;
+    this.beta = beta;
+    this.dCutoff = dCutoff;
+    this.reset();
+  }
+
+  reset() { this.x = null; this.dx = 0; this.t = 0; }
+
+  // value: raw angle (rad), t: time (s). Returns the filtered angle.
+  filter(value, t) {
+    if (this.x === null) { this.x = value; this.t = t; this.dx = 0; return value; }
+    const dt = t - this.t;
+    if (!(dt > 0)) return this.x;
+    this.t = t;
+    // Unwrap relative to the current estimate.
+    const v = this.x + Math.atan2(Math.sin(value - this.x), Math.cos(value - this.x));
+    const alpha = (cutoff) => 1 / (1 + 1 / (2 * Math.PI * cutoff * dt));
+    this.dx += alpha(this.dCutoff) * ((v - this.x) / dt - this.dx);
+    const cutoff = this.minCutoff + this.beta * Math.abs(this.dx);
+    this.x += alpha(cutoff) * (v - this.x);
+    return this.x;
   }
 }
 

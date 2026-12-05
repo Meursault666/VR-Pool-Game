@@ -3,7 +3,7 @@
 A VR pool (billiards) game for the Meta Quest 3 browser, built with
 Three.js and WebXR. Two players pass one headset back and forth.
 
-**Current state: Phase 3.1 (build 3.2), controls fix.** You get a room, a
+**Current state: Phase 3.1 (build 3.3), controls fix.** You get a room, a
 regulation 9 ft table, real ball physics with all 16 balls, and ONE simple cue
 scheme in VR and on desktop: **point to aim, hold trigger, pull back,
 release.** Two player profiles (comfort + readability settings each), teleport
@@ -54,8 +54,10 @@ the import map in `index.html`.
 
 **The cue (VR and desktop): point to aim, hold trigger, pull back, release.**
 
-- **VR:** point a controller at the spot on the table you want the cue ball to
-  go (or along the shot line). Hold the **trigger**: the aim freezes. Pull the
+- **VR:** point a controller along the shot, the way you want the cue ball to
+  go. The aim is smoothed so a shaky hand doesn't shake the line (tune with
+  "VR aim smoothing / response" in the tuning panel). Hold the **trigger**:
+  the aim freezes. Pull the
   controller back toward you; the meter on the controller shows power. Release
   to shoot. Bring your hand back to where you started before letting go to
   cancel. While holding, push the **other thumbstick** to set spin (diagram

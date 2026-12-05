@@ -5,9 +5,11 @@
 // SIMPLE CUE (default, VR and desktop — the one scheme the help describes)
 //   Aim: POINT. Shoot: hold the trigger (left mouse button), pull back,
 //   release.
-//   - VR: point a controller at the table where you want the cue ball to go
-//     (or just point along the shot). The cue sits behind the cue ball on
-//     that line. Hold TRIGGER: the aim freezes. Pull the controller back
+//   - VR: point a controller along the shot (like pointing where the cue
+//     ball should go). The cue sits behind the cue ball on that line; the
+//     aim is smoothed so hand tremor doesn't shake it (aimSmoothing /
+//     aimResponse in cue-math.js). Hold TRIGGER: the aim freezes (taken from
+//     a split second before the squeeze). Pull the controller back
 //     toward you: pull distance = power (meter on the controller). Release
 //     to shoot. Let the hand come back to where it started before releasing
 //     to cancel. While holding, the OTHER thumbstick moves the spin dot.
@@ -42,7 +44,7 @@ import { SPEC } from './spec.js';
 import { CUE } from './physics.js';
 import {
   strokeToBallSpeed, powerToBallSpeed, contactOffset, StrokeTracker,
-  predictAim, miscue, isMiscue,
+  predictAim, miscue, isMiscue, AngleFilter,
 } from './cue-math.js';
 import { captureShot } from './shot-log.js';
 import { buildCue, poseCue } from './cue.js';
@@ -212,7 +214,7 @@ export function createCueControl({
       if (!canShoot() || paused()) { pulse(hand, 0.1, 15); return; }
       // Freeze the aim; pull is measured from here, against where the
       // controller points (flattened), so "toward me" = more power.
-      updateSimpleAim(hand);
+      freezeAim(hand);
       hand.charging = true;
       hand.power = 0;
       handLocal(hand, hand.chargeStart);
@@ -372,32 +374,39 @@ export function createCueControl({
   }
   const liveSpin = { side: 0, vert: 0 };
 
-  // Simple cue aim from a controller: aim at the spot on the cloth the ray
-  // points at (from the cue ball), or along the controller's own direction
-  // when that spot is too close or behind the ball (e.g. pointing at the
-  // near side of the cue ball from behind it).
-  function updateSimpleAim(hand) {
-    updateBallCenter();
+  // Simple cue aim: the direction the controller points, flattened onto the
+  // table (its yaw). Not the spot where its ray meets the cloth: at a
+  // shallow angle that spot swings a long way for a tiny wrist tremor.
+  // The angle goes through a 1 Euro filter (steady when still, quick when
+  // turning on purpose) and is remembered for a moment, so the trigger can
+  // freeze the aim from just BEFORE the squeeze jolted the controller.
+  const aimFilter = new AngleFilter(cueTuning.aimSmoothing, cueTuning.aimResponse);
+  const aimHistory = [];          // [{ t, a }] filtered aim over the last 0.5 s
+  let aimFilterHand = null;
+  let lastTime = 0;
+  function setAim(a) { simpleDirH.set(Math.cos(a), 0, Math.sin(a)); }
+  function updateSimpleAim(hand, time) {
     handForward(hand, _f);
     _f.y = 0;
-    const haveFwd = _f.lengthSq() > 0.04;
-    if (haveFwd) _f.normalize();
-    _m.identity().extractRotation(hand.controller.matrixWorld);
-    raycaster.ray.origin.setFromMatrixPosition(hand.controller.matrixWorld);
-    raycaster.ray.direction.set(0, 0, -1).applyMatrix4(_m);
-    const spot = rayToCloth(raycaster.ray);
-    if (spot) {
-      _tmp.set(spot.x - ballCenter.x, 0, spot.z - ballCenter.z);
-      const d = _tmp.length();
-      if (d > 0.1 && (!haveFwd || _tmp.dot(_f) / d > 0.3)) {
-        simpleDirH.copy(_tmp.divideScalar(d));
-        return;
-      }
-    }
-    if (haveFwd) simpleDirH.copy(_f);
+    if (_f.lengthSq() < 0.04) return;          // pointing (almost) straight down/up: keep the aim
+    if (aimFilterHand !== hand) { aimFilter.reset(); aimHistory.length = 0; aimFilterHand = hand; }
+    aimFilter.minCutoff = cueTuning.aimSmoothing;     // live from the tuning panel
+    aimFilter.beta = cueTuning.aimResponse;
+    const a = aimFilter.filter(Math.atan2(_f.z, _f.x), time);
+    aimHistory.push({ t: time, a });
+    while (aimHistory.length > 1 && time - aimHistory[0].t > 0.5) aimHistory.shift();
+    setAim(a);
+  }
+  // Freeze the aim for a shot: the filtered aim from `lookback` seconds ago.
+  function freezeAim(hand) {
+    if (hand !== aimFilterHand || !aimHistory.length) { updateSimpleAim(hand, lastTime); return; }
+    const want = lastTime - cueTuning.aimFreezeLookback;
+    let a = aimHistory[0].a;
+    for (const h of aimHistory) { if (h.t <= want) a = h.a; else break; }
+    setAim(a);
   }
 
-  function updateSimpleVR(dt) {
+  function updateSimpleVR(time, dt) {
     if (!moveMode() || !canShoot() || paused()) {
       for (const h of hands) if (h.charging) stopCharging(h);
       hideAll();
@@ -409,7 +418,7 @@ export function createCueControl({
     if (!hand) { hideAll(); return; }
 
     // Aim follows the pointing hand until the trigger is held (then frozen).
-    if (!hand.charging) updateSimpleAim(hand);
+    if (!hand.charging) updateSimpleAim(hand, time);
 
     // Charging: pull distance back toward the player = power. Other stick = spin.
     let pull = 0;
@@ -645,10 +654,11 @@ export function createCueControl({
   }
 
   function update(time, dt) {
+    lastTime = time;
     if (renderer.xr.isPresenting) {
       if (desk.aimView) setAimView(false);
       if (realistic()) updateTwoHanded(time);
-      else updateSimpleVR(dt);
+      else updateSimpleVR(time, dt);
       if (ballInHand) ballInHand.updateVR(hands);
     } else {
       hideDiagram();
