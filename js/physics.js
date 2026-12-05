@@ -359,6 +359,33 @@ export class World {
     cue.py = cue.y;
   }
 
+  // --- layouts (shot log / replay) ------------------------------------------
+  // A layout is the resting state of every ball: [{ id, x, y, state }].
+  // Only meaningful between shots (all balls asleep).
+  getLayout() {
+    return this.balls.map((b) => ({ id: b.id, x: b.x, y: b.y, state: b.state }));
+  }
+
+  setLayout(layout) {
+    for (const b of this.balls) {
+      resetBall(b);
+      b.active = false;
+      b.state = 'offTable';
+    }
+    for (const { id, x, y, state } of layout) {
+      const b = this.balls[id];
+      if (!b) continue;
+      // Balls that were already down are simply off the table now
+      // (no pocket to animate a drop into).
+      b.active = !state || state === 'onTable';
+      b.state = b.active ? 'onTable' : 'offTable';
+      b.x = b.px = x;
+      b.y = b.py = y;
+    }
+    this.shot = null;
+    this.accumulator = 0;
+  }
+
   // --- the cue strike -----------------------------------------------------------
   // dirX, dirY: shot direction on the table (any length, normalized here)
   // speed:     cue ball speed right after the hit (m/s)

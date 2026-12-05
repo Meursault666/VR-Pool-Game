@@ -4,7 +4,11 @@
 // changes apply on the very next substep. Tuning is play, not code edits.
 //
 // When a set of values feels right, copy them from the "Copy values" button
-// into TUNING_DEFAULTS in js/physics.js to make them permanent.
+// into TUNING_DEFAULTS in js/physics.js (physics) and CUE_TUNING_DEFAULTS in
+// js/cue-math.js (cue) to make them permanent.
+//
+// Shot log: "Replay last shot" puts the balls back and re-plays the last
+// shot exactly; "Copy shot JSON" copies it for a bug report.
 //
 // Also shows FPS, draw calls, ball speeds and the last shot's event summary
 // (a live view of the events API Phase 4 rules will consume).
@@ -12,7 +16,19 @@
 // -----------------------------------------------------------------------------
 
 import { TUNING_DEFAULTS } from './physics.js';
+import { CUE_TUNING_DEFAULTS } from './cue-math.js';
 
+// Cue feel sliders (edit the live CUE tuning object).
+// [key, label, min, max, step, help]
+const CUE_SLIDERS = [
+  ['strokeFullSpeed', 'Stroke speed for full power (m/s)', 1.0, 5.0, 0.1, 'lower = less effort for hard shots'],
+  ['strokeCurve', 'Stroke power curve', 0.8, 2.5, 0.05, 'higher = finer control of soft shots'],
+  ['maxBallSpeed', 'Max cue ball speed (m/s)', 4, 11, 0.5, 'hardest possible shot'],
+  ['onePullFull', 'One-handed pull for full power (m)', 0.1, 0.5, 0.01, 'how far to pull back'],
+  ['desktopCuePerPixel', 'Desktop cue travel per pixel (m)', 0.0003, 0.003, 0.0001, 'higher = mouse strokes hit harder'],
+];
+
+// Physics sliders (edit the live physics TUNING object).
 // [key, label, min, max, step, help]
 const SLIDERS = [
   ['rollingFriction', 'Cloth speed (rolling μ)', 0.004, 0.030, 0.0005, 'lower = faster cloth, balls roll further'],
@@ -24,52 +40,85 @@ const SLIDERS = [
   ['cushionFriction', 'Cushion friction μ', 0.0, 0.45, 0.01, 'how much english bends rebounds'],
 ];
 
-export function createDebugPanel({ world, renderer }) {
+export function createDebugPanel({ world, renderer, cueTuning, onReplay, getLastShot }) {
   const panel = document.createElement('div');
   panel.id = 'debug-panel';
   panel.innerHTML = `
-    <div class="dp-head"><b>Physics tuning</b> <span class="dp-hint">T to hide</span></div>
-    <div class="dp-sliders"></div>
+    <div class="dp-head"><b>Tuning</b> <span class="dp-hint">T to hide</span></div>
+    <div class="dp-sliders">
+      <div class="dp-section">Physics</div>
+      <div class="dp-physics"></div>
+      <div class="dp-section">Cue</div>
+      <div class="dp-cue"></div>
+    </div>
     <div class="dp-buttons">
       <button type="button" data-act="reset">Reset defaults</button>
       <button type="button" data-act="copy">Copy values</button>
+    </div>
+    <div class="dp-buttons">
+      <button type="button" data-act="replay">Replay last shot</button>
+      <button type="button" data-act="shotjson">Copy shot JSON</button>
     </div>
     <div class="dp-stats"></div>
     <div class="dp-shot"></div>`;
   document.body.appendChild(panel);
 
-  const sliderBox = panel.querySelector('.dp-sliders');
-  const inputs = {};
+  const inputs = [];   // { input, show, target, key, def }
   const decimals = (step) => Math.max(0, -Math.floor(Math.log10(step)));
-  for (const [key, label, min, max, step, help] of SLIDERS) {
-    const row = document.createElement('label');
-    row.className = 'dp-row';
-    row.title = help;
-    row.innerHTML = `<span class="dp-label">${label}</span>
-      <input type="range" min="${min}" max="${max}" step="${step}">
-      <span class="dp-val"></span>`;
-    const input = row.querySelector('input');
-    const val = row.querySelector('.dp-val');
-    const show = () => { val.textContent = Number(world.tuning[key]).toFixed(decimals(step)); };
-    input.value = world.tuning[key];
-    show();
-    input.addEventListener('input', () => {
-      world.tuning[key] = Number(input.value);
+  function addSliders(box, list, target, defaults) {
+    for (const [key, label, min, max, step, help] of list) {
+      const row = document.createElement('label');
+      row.className = 'dp-row';
+      row.title = help;
+      row.innerHTML = `<span class="dp-label">${label}</span>
+        <input type="range" min="${min}" max="${max}" step="${step}">
+        <span class="dp-val"></span>`;
+      const input = row.querySelector('input');
+      const val = row.querySelector('.dp-val');
+      const show = () => {
+        input.value = target[key];
+        val.textContent = Number(target[key]).toFixed(decimals(step));
+      };
       show();
-    });
-    inputs[key] = { input, show };
-    sliderBox.appendChild(row);
+      input.addEventListener('input', () => {
+        target[key] = Number(input.value);
+        show();
+      });
+      inputs.push({ show, target, key, def: defaults[key] });
+      box.appendChild(row);
+    }
   }
+  addSliders(panel.querySelector('.dp-physics'), SLIDERS, world.tuning, TUNING_DEFAULTS);
+  addSliders(panel.querySelector('.dp-cue'), CUE_SLIDERS, cueTuning, CUE_TUNING_DEFAULTS);
+  const refresh = () => inputs.forEach((i) => i.show());
 
   panel.querySelector('[data-act="reset"]').addEventListener('click', () => {
-    for (const [key] of SLIDERS) {
-      world.tuning[key] = TUNING_DEFAULTS[key];
-      inputs[key].input.value = TUNING_DEFAULTS[key];
-      inputs[key].show();
+    for (const i of inputs) i.target[i.key] = i.def;
+    refresh();
+  });
+  const flash = (btn, text, back) => {
+    btn.textContent = text;
+    setTimeout(() => { btn.textContent = back; }, 1200);
+  };
+  panel.querySelector('[data-act="replay"]').addEventListener('click', (e) => {
+    flash(e.target, onReplay() ? 'Replaying…' : 'No shot yet', 'Replay last shot');
+    refresh();   // replay restores the TUNING the shot was taken with
+  });
+  panel.querySelector('[data-act="shotjson"]').addEventListener('click', async (e) => {
+    const rec = getLastShot();
+    if (!rec) { flash(e.target, 'No shot yet', 'Copy shot JSON'); return; }
+    const text = JSON.stringify(rec);
+    try {
+      await navigator.clipboard.writeText(text);
+      flash(e.target, 'Copied!', 'Copy shot JSON');
+    } catch {
+      console.log(text);
+      flash(e.target, 'See console', 'Copy shot JSON');
     }
   });
   panel.querySelector('[data-act="copy"]').addEventListener('click', async (e) => {
-    const text = SLIDERS.map(([k]) => `  ${k}: ${world.tuning[k]},`).join('\n');
+    const text = '// physics TUNING\n' + SLIDERS.map(([k]) => `  ${k}: ${world.tuning[k]},`).join('\n')
+      + '\n// CUE tuning\n' + CUE_SLIDERS.map(([k]) => `  ${k}: ${cueTuning[k]},`).join('\n');
     try {
       await navigator.clipboard.writeText(text);
       e.target.textContent = 'Copied!';
@@ -124,5 +173,5 @@ export function createDebugPanel({ world, renderer }) {
     peak = 0;
   }
 
-  return { update };
+  return { update, refresh };
 }

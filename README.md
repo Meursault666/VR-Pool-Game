@@ -3,10 +3,11 @@
 A VR pool (billiards) game for the Meta Quest 3 browser, built with
 Three.js and WebXR. Two players pass one headset back and forth.
 
-**Current state: Phase 2 physics.** You get a room, a regulation 9 ft table,
-movement, real ball physics with all 16 balls, temporary shot controls and a
-live tuning panel. There are no rules, cue aiming UI, scoreboard or decoration
-yet.
+**Current state: Phase 3 cue.** You get a room, a regulation 9 ft table,
+movement, real ball physics with all 16 balls, a real cue stick (two-handed or
+one-handed in VR, mouse stroke on desktop), an aim guide, a wrist menu with a
+seated/standing option, haptics, and a shot log with replay. There are no
+rules, sound, scoreboard or decoration yet.
 
 There is no build step and no npm: the files in this folder are the whole site
 (Node is only needed to run the physics tests from a terminal, and even that
@@ -25,31 +26,54 @@ the import map in `index.html`.
 | `js/locomotion.js` | VR walk / snap turn / table placement, and desktop mouse + WASD |
 | `js/physics.js` | **Ball physics.** Pure JS, no Three.js, deterministic. Holds the `TUNING` defaults and documents the events API |
 | `js/balls.js` | Draws the 16 balls from physics state, blob shadows, pocket drop animation |
-| `js/shot-input.js` | Temporary shot controls (desktop drag + spin picker, VR power meter). **Replaced in Phase 3** |
-| `js/debug-panel.js` | Desktop tuning sliders, FPS / speed readout, last-shot event summary |
+| `js/cue.js` | The cue stick model (one lathe mesh, sized from `SPEC.cue`) |
+| `js/cue-control.js` | **All cue input**: VR two-handed / one-handed, desktop mouse stroke, aim view, haptics, the floating spin diagram |
+| `js/cue-math.js` | Pure cue math: stroke speed → ball speed, tip contact point, aim prediction, miscue. Holds `CUE_TUNING_DEFAULTS` |
+| `js/aim-guide.js` | Aim guide lines and ghost ball |
+| `js/wrist-menu.js` | VR wrist menu on the left controller |
+| `js/spin-picker.js` | Desktop spin picker and the spin diagram drawing |
+| `js/shot-log.js` | Saves the last 50 shots (table layout + strike + tuning) and replays them exactly |
+| `js/settings.js` | Saved player settings (cue mode, aim guide, seated/standing) |
+| `js/debug-panel.js` | Desktop tuning sliders (physics + cue), FPS / speed readout, last-shot summary, replay |
 | `js/textures.js` | Procedural canvas textures, including the numbered balls (there are no image files) |
 | `test/physics.test.js` | Headless physics tests (`node test/physics.test.js`) |
-| `test/run.html` | Runs the same tests in a browser |
+| `test/cue.test.js` | Cue math, aim guide and replay tests (`node test/cue.test.js`) |
+| `test/run.html` | Runs both test files in a browser |
+| `test/desktop-smoke.html` | Loads the real game and plays one desktop shot with simulated mouse input |
 | `js/package.json`, `test/package.json` | Only tell Node these `.js` files are ES modules. No dependencies |
 
 ## Controls
 
 **Desktop**
 
-- Drag on empty space to look around; `W A S D` to move.
-- **Shoot:** press on the cue ball, drag *back* (away from where you want it to
-  go), release. A line shows direction and power (green = soft, red = hard).
-  0.5 m of drag on the cloth = full power (10 m/s).
+- **Aim:** move the mouse over the table; the cue follows.
+- **Shoot:** hold the left button, pull the mouse *down* (draws the cue back),
+  then push it *up* through the ball. The speed of the push sets the power.
+- **Right-drag** to look around; `W A S D` to move.
+- `C` aim view: a low camera behind the cue ball. `A`/`D` or the arrow keys
+  turn the aim; hold `Shift` for fine aim. `C` again to go back.
+- `G` toggles the aim guide (white line to the ghost ball, yellow = where the
+  object ball goes, blue = where the cue ball goes).
 - **Spin:** click or drag on the cue-ball diagram at the bottom-left. Up =
-  follow, down = draw, left/right = english. The dashed ring is the miscue
-  limit. "Center" resets it.
+  follow, down = draw, left/right = english. Past the dashed ring is a miscue.
 - `R` re-rack, `T` show/hide the tuning panel, `H` hide the help.
 
 **Quest controllers**
 
-- **Hold trigger:** a power meter on the controller sweeps up and down.
-  **Release** to hit the cue ball along that controller's ray. It uses the
-  spin set in the desktop picker (center by default).
+- **Two-handed cue (default):** squeeze **grip** on either hand to pick up the
+  cue; that hand holds the butt. Point the cue with your other hand; squeeze
+  that hand's grip to make a bridge and lock the line. Then stroke the back hand
+  forward through the cue ball. Faster stroke = harder shot. Where the tip
+  meets the ball sets the spin (shown on a diagram above the ball).
+- **One-handed cue:** point at the cue ball, **hold trigger**, pull your hand
+  back to set power, **release** to shoot. While holding, the other stick sets
+  spin.
+- **Left stick click:** wrist menu. Point with the right controller and pull
+  the trigger to choose: cue mode, aim guide on/off, and **Seated / Standing**.
+  For seated, sit down first, then pick Seated: it measures how far down your
+  head is and lifts the view back to standing height. Saved between visits.
+- Controllers buzz when the tip hits the ball (stronger for harder shots), and
+  on a miscue.
 - **A or X:** re-rack.
 - **B or Y:** switch between WALK and PLACE TABLE. The current mode shows on a
   tag on the left controller, and the ray color changes with it.
@@ -79,16 +103,26 @@ Address options:
 - `?autobreak=settle`: breaks and jumps straight to the end result.
 - `?nopanel`: starts with the tuning panel collapsed.
 - `?cam=x,z,yaw,pitch`: starts the desktop camera somewhere else (degrees).
+- `?debughooks`: exposes the game to `test/desktop-smoke.html` (not for play).
+
+## Shot log and replay
+
+Every shot you take is saved in the browser (the last 50): the full table
+layout before the shot, the strike, and the tuning values at the time. In the
+tuning panel, **Replay last shot** puts the balls back and replays it exactly.
+**Copy shot JSON** copies it, handy for reporting a shot that looked wrong.
 
 ## Tuning the physics
 
 The panel on the right (`T`) edits the live physics values, and changes apply
 to the very next shot. Cloth speed is the one you'll feel most. Once a set of
 values feels right, press **Copy values** and paste them over the matching
-lines in `TUNING_DEFAULTS` in `js/physics.js` to make them permanent. Every
-value there is commented with what it does.
+lines in `TUNING_DEFAULTS` in `js/physics.js` (physics) or
+`CUE_TUNING_DEFAULTS` in `js/cue-math.js` (cue feel: stroke speed for full
+power, power curve, one-handed pull) to make them permanent. Every value there
+is commented with what it does.
 
-## Physics tests
+## Tests
 
 With Node.js installed, run from this folder:
 
@@ -96,13 +130,20 @@ With Node.js installed, run from this folder:
 node test/physics.test.js
 ```
 
-Without Node, start the local server (above) and open
-<http://localhost:8000/test/run.html>. It runs the same test file in the
-browser.
+```powershell
+node test/cue.test.js
+```
 
-The tests cover a stop shot, follow, draw, english changing a rail rebound,
-cut-shot throw, pocketing and a near miss, a full break (balls reach the rails,
-no overlaps or NaNs, the shot ends), determinism, and clean stopping.
+Without Node, start the local server (above) and open
+<http://localhost:8000/test/run.html>. It runs both test files in the
+browser. <http://localhost:8000/test/desktop-smoke.html> loads the real game
+and plays one shot with simulated mouse input.
+
+The physics tests cover a stop shot, follow, draw, english changing a rail
+rebound, cut-shot throw, pocketing and a near miss, a full break, determinism,
+and clean stopping. The cue tests cover stroke → speed, the tip contact point
+(spin), miscue limits, the aim guide matching the real physics, and replay
+being exact.
 
 ## Deploy: public GitHub repo → GitHub Pages
 
@@ -148,6 +189,23 @@ repo's **Actions** tab to see the deploy finish).
 GitHub Pages lets browsers cache files for up to about 10 minutes. If the
 headset shows an old version after a deploy, add `?v=2` (any new number) to
 the end of the URL.
+
+## Phase 3 acceptance checklist
+
+- [ ] Two-handed: grip picks up the cue, other grip locks the bridge, a stroke
+      through the ball shoots; soft and hard strokes feel different
+- [ ] Hitting off-center gives spin (draw, follow, english); too far off = miscue
+- [ ] One-handed: trigger, pull back, release shoots with matching power
+- [ ] Wrist menu opens on left stick click; cue mode, aim guide and
+      seated/standing all work and are remembered after reload
+- [ ] Seated mode: sitting in a chair, the view is at standing height and the
+      table is reachable
+- [ ] Aim guide line matches where the object ball actually goes
+- [ ] Haptic buzz on contact, stronger for harder shots
+- [ ] Desktop: mouse stroke shoots, `C` aim view, `G` guide, spin picker
+- [ ] Replay last shot reproduces it exactly
+- [ ] `node test/cue.test.js` passes
+- [ ] Smooth frame rate in the headset with the cue and guide showing
 
 ## Phase 2 acceptance checklist
 

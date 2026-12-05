@@ -2,34 +2,53 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Physics tests</title>
+  <title>VR Pool tests</title>
   <style>
     body { font: 14px/1.5 ui-monospace, monospace; background: #111; color: #ddd; padding: 16px; }
+    h3 { margin: 18px 0 6px; }
     .pass { color: #7fd17f; } .fail { color: #ff7b7b; }
     .detail { color: #999; margin-left: 3em; }
   </style>
 </head>
 <body>
-  <h3>physics.test.js (browser runner — same file Node runs)</h3>
+  <h2>VR Pool tests (browser runner — same files Node runs)</h2>
   <div id="out">running…</div>
   <script type="module">
-    await import('./physics.test.js');
-    const results = globalThis.__physicsTestResults;
+    // Each suite stores its results on globalThis when imported.
+    const suites = [
+      ['physics.test.js', '__physicsTestResults'],
+      ['cue.test.js', '__cueTestResults'],
+    ];
     const out = document.getElementById('out');
     out.innerHTML = '';
-    for (const r of results) {
-      const row = document.createElement('div');
-      row.innerHTML = `<span class="${r.ok ? 'pass' : 'fail'}">${r.ok ? 'PASS' : 'FAIL'}</span> ${r.name}`
-        + (r.detail ? `<div class="detail"></div>` : '');
-      if (r.detail) row.querySelector('.detail').textContent = r.detail;
-      out.appendChild(row);
+    let total = 0;
+    let passed = 0;
+    for (const [file, key] of suites) {
+      const h = document.createElement('h3');
+      h.textContent = file;
+      out.appendChild(h);
+      try {
+        await import(`./${file}`);
+      } catch (e) {
+        globalThis[key] = [{ name: `${file} failed to load`, ok: false, detail: String(e) }];
+      }
+      for (const r of globalThis[key]) {
+        total++;
+        if (r.ok) passed++;
+        const row = document.createElement('div');
+        row.innerHTML = `<span class="${r.ok ? 'pass' : 'fail'}">${r.ok ? 'PASS' : 'FAIL'}</span> <span class="name"></span>`
+          + (r.detail ? '<div class="detail"></div>' : '');
+        row.querySelector('.name').textContent = r.name;
+        if (r.detail) row.querySelector('.detail').textContent = r.detail;
+        out.appendChild(row);
+      }
     }
-    const passed = results.filter((r) => r.ok).length;
     const sum = document.createElement('p');
-    sum.textContent = `${passed}/${results.length} passed`;
-    sum.className = passed === results.length ? 'pass' : 'fail';
+    sum.textContent = `${passed}/${total} passed`;
+    sum.className = passed === total ? 'pass' : 'fail';
     out.appendChild(sum);
-    document.title = `${passed}/${results.length} passed`;
+    console.log(`TOTAL ${passed}/${total} passed`);
+    document.title = `${passed}/${total} passed`;
   </script>
 </body>
 </html>

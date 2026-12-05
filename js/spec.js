@@ -52,12 +52,17 @@ export const SPEC = Object.freeze({
     radius: 0.028575,
   }),
 
-  // Placeholder rolling ball (js/ball-test.js). Real physics is Phase 2.
-  ballTest: Object.freeze({
-    strikeSpeed: 1.6,             // m/s, "medium" hit
-    rollingDecel: 0.10,           // m/s^2, simple rolling friction
-    cushionRestitution: 0.8,      // fraction of speed kept after a bounce
-    stopSpeed: 0.005,             // m/s, below this the ball is stopped
+  // The cue stick (js/cue.js draws it, js/cue-control.js moves it).
+  cue: Object.freeze({
+    length: 1.473,                // 58"
+    tipDiameter: 0.013,           // 13 mm
+    tipLength: 0.008,             // leather tip
+    ferruleLength: 0.022,         // white ferrule behind the tip
+    buttDiameter: 0.031,          // at the bumper
+    jointFromTip: 0.74,           // shaft/butt joint (chosen)
+    wrapStartFromButt: 0.20,      // grip wrap region (chosen)
+    wrapEndFromButt: 0.46,
+    gripFromButt: 0.30,           // where the back hand holds it (chosen)
   }),
 
   room: Object.freeze({
@@ -73,6 +78,8 @@ export const SPEC = Object.freeze({
 
   player: Object.freeze({
     desktopEyeHeight: 1.6,        // camera height in flat (non-VR) mode
+    standingEyeHeight: 1.6,       // seated mode lifts the head to this height
+    maxSeatedLift: 0.9,           // never lift a seated player more than this
     wallMargin: 0.25,             // closest the head may get to a wall
     walkSpeed: 1.4,               // m/s, controller walk and WASD
     snapTurnDegrees: 30,

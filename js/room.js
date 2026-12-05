@@ -125,7 +125,7 @@ export function buildLamp() {
   lamp.add(cords);
 
   // The table light. Warm, physically based falloff (decay 2), no shadows:
-  // the ball gets a blob shadow instead (see ball-test.js).
+  // the balls get blob shadows instead (see balls.js).
   const light = new THREE.PointLight(0xffc98a, 3.2, 0, 2);
   light.position.y = shadeBottomY - 0.05;
   lamp.add(light);

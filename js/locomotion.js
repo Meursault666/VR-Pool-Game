@@ -8,10 +8,11 @@
 //   PLACE - hold grip to grab the table: move the hand to drag it, twist the
 //           hand left/right to rotate it, push the same hand's thumbstick
 //           up/down to raise/lower it. Release grip to set it down.
-// In both styles A or X = re-rack. (The trigger belongs to shot-input.js.)
+// In both styles A or X = re-rack. (Trigger and, in WALK mode, grip belong
+// to the cue: see cue-control.js. Left stick click opens the wrist menu.)
 //
-// Desktop (no headset): drag the mouse to look, WASD to move, R = re-rack.
-// (Dragging from the cue ball aims a shot instead: see shot-input.js.)
+// Desktop (no headset): right-drag to look, WASD to move, R = re-rack.
+// (The left mouse button belongs to the cue: see cue-control.js.)
 //
 // The player can never leave the room: after every move the head position is
 // pushed back inside the walls (minus SPEC.player.wallMargin). That also
@@ -68,6 +69,7 @@ export function createVRLocomotion({ renderer, rig, camera, tableAnchor, tableLi
   let mode = 'walk';
   const hands = [];          // one entry per controller slot (0, 1)
   let grab = null;           // active table grab, or null
+  let isStickBlocked = null; // optional (inputSource) => bool, see setStickFilter
 
   // Mode tag shown on the left controller.
   const labelTex = labelTexture(MODES[mode].label, { color: MODES[mode].color });
@@ -244,7 +246,8 @@ export function createVRLocomotion({ renderer, rig, camera, tableAnchor, tableLi
       }
       hand.prevButtons = gp.buttons.map((b) => b.pressed);
 
-      if (mode === 'walk') {
+      // Another module may borrow a stick (one-handed spin adjust).
+      if (mode === 'walk' && !(isStickBlocked && isStickBlocked(hand.source))) {
         if (hand.handedness === 'left') walk(hand, dt);
         if (hand.handedness === 'right') snapTurn(hand);
       }
@@ -254,8 +257,24 @@ export function createVRLocomotion({ renderer, rig, camera, tableAnchor, tableLi
     keepHeadInRoom(rig, camera);
   }
 
+  // --- Seated / standing ----------------------------------------------------------
+  // Seated play lifts the whole player rig so a seated head ends up at
+  // standing eye height. measureSeatedLift() reads the CURRENT head height
+  // (local-floor space, so camera.position.y = head height above the real
+  // floor) and returns the lift needed; setLift() applies one.
+  function measureSeatedLift() {
+    return THREE.MathUtils.clamp(P.standingEyeHeight - camera.position.y, 0, P.maxSeatedLift);
+  }
+  function setLift(y) { rig.position.y = y; }
+
   setMode('walk');
-  return { update, getMode: () => mode };
+  return {
+    update,
+    getMode: () => mode,
+    setStickFilter: (fn) => { isStickBlocked = fn; },
+    measureSeatedLift,
+    setLift,
+  };
 }
 
 // --- small VR helpers ----------------------------------------------------------
@@ -341,7 +360,7 @@ export function createDesktopControls({ dom, rig, camera, onRerack }) {
   dom.addEventListener('pointerup', endDrag);
   dom.addEventListener('pointercancel', endDrag);
   dom.addEventListener('pointermove', (e) => {
-    if (!dragging) return;
+    if (!dragging || override) return;
     yaw -= (e.clientX - lastX) * 0.005;
     pitch -= (e.clientY - lastY) * 0.005;
     pitch = THREE.MathUtils.clamp(pitch, -1.4, 1.4);
@@ -358,9 +377,35 @@ export function createDesktopControls({ dom, rig, camera, onRerack }) {
   window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
   window.addEventListener('blur', () => keys.clear());
 
+  // Camera override (aim view): a function filling { x, z, eyeY, yaw, pitch }
+  // every frame. While set, WASD and mouse-look are ignored; clearing it
+  // puts the camera back exactly where it was before.
+  let override = null;
+  let saved = null;
+  const pose = { x: 0, z: 0, eyeY: 0, yaw: 0, pitch: 0 };
+  function setOverride(fn) {
+    if (fn && !override) saved = { x: rig.position.x, z: rig.position.z, yaw, pitch };
+    if (!fn && override && saved) {
+      rig.position.x = saved.x;
+      rig.position.z = saved.z;
+      yaw = saved.yaw;
+      pitch = saved.pitch;
+    }
+    override = fn;
+  }
+
   function update(dt) {
     // In flat mode the rig never rotates; yaw/pitch live on the camera.
     rig.rotation.y = 0;
+    if (override) {
+      override(pose);
+      rig.position.x = pose.x;
+      rig.position.z = pose.z;
+      camera.position.set(0, pose.eyeY - rig.position.y, 0);
+      camera.rotation.set(pose.pitch, pose.yaw, 0, 'YXZ');
+      keepHeadInRoom(rig, camera);
+      return;
+    }
     camera.position.set(0, P.desktopEyeHeight, 0);
     camera.rotation.set(pitch, yaw, 0, 'YXZ');
 
@@ -388,5 +433,6 @@ export function createDesktopControls({ dom, rig, camera, onRerack }) {
     setYaw: (y) => { yaw = y; },
     setPitch: (p) => { pitch = THREE.MathUtils.clamp(p, -1.4, 1.4); },
     setPointerFilter: (fn) => { pointerFilter = fn; },
+    setOverride,
   };
 }

@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Desktop smoke test</title>
+  <style>
+    body { margin: 0; font: 14px/1.5 ui-monospace, monospace; background: #111; color: #ddd; }
+    iframe { width: 1000px; height: 640px; border: 0; display: block; }
+    #out { padding: 8px 16px; }
+    .pass { color: #7fd17f; } .fail { color: #ff7b7b; }
+  </style>
+</head>
+<body>
+  <!-- Loads the real game and drives the DESKTOP cue with synthetic mouse
+       events: aim at the 1 ball, pull back, push through, and check that a
+       shot was taken, logged and can be replayed. Serve the project folder
+       and open /test/desktop-smoke.html. -->
+  <iframe id="game" src="../index.html?debughooks&nopanel&cam=-2.0,0.0,-90,-35"></iframe>
+  <div id="out">running…</div>
+  <script type="module">
+    const out = document.getElementById('out');
+    const lines = [];
+    const log = (ok, msg) => { lines.push(`<div class="${ok ? 'pass' : 'fail'}">${ok ? 'PASS' : 'FAIL'} ${msg}</div>`); console.log(`${ok ? 'PASS' : 'FAIL'} ${msg}`); };
+    // Timer-based "frame" (rAF in this outer page can stall in headless runs).
+    let frame = () => new Promise((r) => setTimeout(r, 20));
+    const frames = async (n) => { for (let i = 0; i < n; i++) await frame(); };
+
+    const iframe = document.getElementById('game');
+    // Poll rather than wait for 'load' (it can fire before this module runs).
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    for (let i = 0; i < 300 && !iframe.contentWindow?.__pool; i++) await sleep(100);
+    const win = iframe.contentWindow;
+    const P = win.__pool;
+    console.log(`smoke: game ${P ? 'ready' : 'NOT ready'}`);
+    try {
+      if (!P) throw new Error('game did not expose __pool (load error?)');
+      // From here on the test drives the game loop itself: one frame = one
+      // 60 Hz tick, so a slow (software) renderer still sees every mouse step.
+      P.manualFrames();
+      let t = win.performance.now();
+      frame = async () => { t += 1000 / 60; P.tick(t); await sleep(0); };
+      await frames(10);
+      const canvas = P.renderer.domElement;
+      const ev = (type, x, y, extra = {}) => canvas.dispatchEvent(new win.PointerEvent(type, {
+        clientX: x, clientY: y, button: 0, buttons: type === 'pointermove' && extra.held ? 1 : 0,
+        pointerId: 1, bubbles: true, ...extra,
+      }));
+
+      // 1. Aim at the 1 ball.
+      const apex = P.world.balls[1];
+      const target = P.toScreen(apex.x, apex.y);
+      ev('pointermove', target.x, target.y);
+      await frames(3);
+      const cueVisible = P.world.balls[0].active;
+      log(cueVisible, 'cue ball on the table');
+
+      // 2. Press, pull back 150 px over a few frames, then push up fast.
+      const shotsBefore = P.world.shotNumber;
+      ev('pointerdown', target.x, target.y, { button: 0, buttons: 1 });
+      for (let k = 1; k <= 5; k++) { ev('pointermove', target.x, target.y + 30 * k, { held: true }); await frame(); }
+      await frames(3);
+      for (let k = 1; k <= 6; k++) { ev('pointermove', target.x, target.y + 150 - 60 * k, { held: true }); await frame(); }
+      ev('pointerup', target.x, target.y - 210);
+      await frames(5);
+      const shot = P.world.shotNumber > shotsBefore;
+      log(shot, `desktop stroke took a shot (shot #${P.world.shotNumber})`);
+      const rec = P.shotLog.last();
+      log(!!rec && rec.strike.speed > 0, `shot logged: speed ${rec ? rec.strike.speed.toFixed(2) : '—'} m/s, dir (${rec ? rec.strike.dirX.toFixed(2) : '—'}, ${rec ? rec.strike.dirY.toFixed(2) : '—'})`);
+      const aimedRight = rec && rec.strike.dirX > 0.9;
+      log(aimedRight, 'shot went toward the rack (+x)');
+
+      // 3. Let it settle, then replay.
+      P.world.runUntilStopped();
+      const first = JSON.stringify(P.world.getLayout());
+      await frames(2);
+      const { replayShot } = await import('../js/shot-log.js');
+      replayShot(P.world, rec);
+      P.world.runUntilStopped();
+      log(JSON.stringify(P.world.getLayout()) === first, 'replay reproduced the shot exactly');
+    } catch (e) {
+      log(false, `error: ${e.message}`);
+    }
+    const failed = lines.filter((l) => l.includes('FAIL')).length;
+    lines.push(`<p class="${failed ? 'fail' : 'pass'}">${failed ? failed + ' failed' : 'all passed'}</p>`);
+    out.innerHTML = lines.join('');
+    console.log(`SMOKE ${failed ? 'FAILED' : 'PASSED'}`);
+  </script>
+</body>
+</html>

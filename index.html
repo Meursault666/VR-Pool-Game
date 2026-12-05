@@ -47,7 +47,10 @@
     #debug-panel { right: 12px; top: 12px; width: 300px; }
     #debug-panel.collapsed .dp-sliders, #debug-panel.collapsed .dp-buttons,
     #debug-panel.collapsed .dp-shot { display: none; }
+    #debug-panel { max-height: calc(100vh - 24px); overflow-y: auto; }
     #debug-panel .dp-head { color: #ffd08a; margin-bottom: 6px; }
+    #debug-panel .dp-section { margin: 8px 0 2px; color: #ffd08a; font-size: 11px;
+                               text-transform: uppercase; letter-spacing: 0.06em; }
     #debug-panel .dp-hint { float: right; color: #a8957c; font-weight: normal; }
     #debug-panel .dp-row { display: grid; grid-template-columns: 1fr 60px; gap: 0 8px; margin: 4px 0; }
     #debug-panel .dp-label { grid-column: 1 / 3; color: #d9c6a8; }
@@ -71,20 +74,25 @@
 </head>
 <body>
   <div id="help">
-    <h1>VR Pool — Phase 2 physics</h1>
+    <h1>VR Pool — Phase 3 cue</h1>
     <h2>Desktop</h2>
     <ul>
-      <li>Drag on empty space to look, <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to move</li>
-      <li><b>Shoot:</b> press on the cue ball, drag <i>back</i> (away from the shot), release.
-          Longer drag = harder.</li>
-      <li>Spin: click the cue-ball diagram (bottom-left)</li>
+      <li><b>Aim:</b> move the mouse over the table</li>
+      <li><b>Shoot:</b> hold left button, pull the mouse <i>down</i>, then push it
+          <i>up</i> through the ball. Faster push = harder.</li>
+      <li>Right-drag to look, <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to move</li>
+      <li><kbd>C</kbd> aim view (then <kbd>A</kbd>/<kbd>D</kbd> or arrows aim, <kbd>Shift</kbd> = fine)</li>
+      <li><kbd>G</kbd> aim guide &nbsp; spin: diagram bottom-left</li>
       <li><kbd>R</kbd> re-rack &nbsp; <kbd>T</kbd> tuning panel &nbsp; <kbd>H</kbd> hide this</li>
     </ul>
     <h2>Quest controllers</h2>
     <ul>
-      <li><b>Hold trigger</b>: power meter sweeps; <b>release</b> to hit the cue ball along the ray</li>
-      <li><b>A / X</b>: re-rack</li>
-      <li><b>B / Y</b>: switch WALK ↔ PLACE TABLE (tag on left controller)</li>
+      <li><b>Two-handed cue:</b> squeeze <b>grip</b> to hold the cue; your other hand is the bridge.
+          Squeeze the other grip to lock the line. Stroke through the ball.</li>
+      <li><b>One-handed cue:</b> hold <b>trigger</b>, pull back, release.
+          Other stick sets spin while holding.</li>
+      <li><b>Left stick click</b>: menu (cue mode, aim guide, seated/standing)</li>
+      <li><b>A / X</b>: re-rack &nbsp; <b>B / Y</b>: WALK ↔ PLACE TABLE</li>
       <li>WALK: left stick move, right stick snap-turn</li>
       <li>PLACE TABLE: hold grip to drag, twist hand to rotate,
           stick up/down while holding to change height</li>
