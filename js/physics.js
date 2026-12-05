@@ -342,8 +342,9 @@ export class World {
     this.accumulator = 0;
   }
 
-  // Put the cue ball behind the head string (temporary until Phase 4
-  // ball-in-hand). Slides sideways if something is in the way.
+  // Put the cue ball at (x, y); by default behind the head string (rack).
+  // Slides sideways if something is in the way. Ball in hand
+  // (js/ball-in-hand.js) checks the spot first, so it lands exactly there.
   placeCueBall(x = this.geo.headString - 0.12, y = 0) {
     const cue = this.balls[CUE];
     resetBall(cue);

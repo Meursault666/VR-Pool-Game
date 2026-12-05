@@ -6,33 +6,37 @@
   <title>VR Pool</title>
   <style>
     html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0806; }
-    canvas { display: block; touch-action: none; cursor: grab; }
-    canvas:active { cursor: grabbing; }
+    /* --ts = the current player's text size (set by js/player-panel.js) */
+    body { --ts: 1; }
+    canvas { display: block; touch-action: none; cursor: crosshair; }
 
     #help {
-      position: fixed; top: 12px; left: 12px; max-width: 330px;
+      position: fixed; top: 12px; left: 12px; max-width: calc(320px * var(--ts));
+      max-height: calc(100vh - 250px); overflow-y: auto;
       padding: 12px 14px; border-radius: 10px;
       background: rgba(15, 10, 6, 0.78); color: #f0e2cc;
-      font: 13px/1.45 system-ui, sans-serif;
+      font: calc(13px * var(--ts))/1.45 system-ui, sans-serif;
       user-select: none;
     }
-    #help h1 { margin: 0 0 6px; font-size: 15px; color: #ffd08a; }
-    #help h2 { margin: 10px 0 2px; font-size: 12px; text-transform: uppercase;
+    #help h1 { margin: 0 0 6px; font-size: 1.15em; color: #ffd08a; }
+    #help h2 { margin: 10px 0 2px; font-size: 0.92em; text-transform: uppercase;
                letter-spacing: 0.06em; color: #c9a66b; }
+    #help .big { font-size: 1.08em; margin: 2px 0; }
     #help ul { margin: 0; padding-left: 16px; }
     #help kbd { padding: 0 4px; border-radius: 3px; background: #3a2a1c;
-                font: 12px ui-monospace, monospace; }
-    #help .hint { margin-top: 8px; color: #a8957c; font-size: 12px; }
+                font: 0.92em ui-monospace, monospace; }
+    #help .hint { margin-top: 8px; color: #a8957c; font-size: 0.92em; }
     body.help-hidden #help, body.in-vr #help { display: none; }
 
-    /* Shared look for the temporary desktop panels */
-    #spin-picker, #debug-panel {
+    /* Shared look for the desktop panels */
+    #spin-picker, #debug-panel, #player-panel {
       position: fixed; padding: 10px 12px; border-radius: 10px;
       background: rgba(15, 10, 6, 0.82); color: #f0e2cc;
       font: 12px/1.4 system-ui, sans-serif; user-select: none;
     }
-    body.in-vr #spin-picker, body.in-vr #debug-panel { display: none; }
-    #spin-picker button, #debug-panel button {
+    body.in-vr #spin-picker, body.in-vr #debug-panel, body.in-vr #player-panel,
+    body.in-vr #power-meter { display: none; }
+    #spin-picker button, #debug-panel button, #player-panel button {
       background: #3a2a1c; color: #f0e2cc; border: 1px solid #6b5036;
       border-radius: 5px; padding: 2px 8px; font: inherit; cursor: pointer;
     }
@@ -42,6 +46,30 @@
     #spin-picker canvas { display: block; margin: 6px auto; cursor: crosshair; width: 120px; height: 120px; }
     #spin-picker .spin-title { color: #ffd08a; font-weight: bold; }
     #spin-picker .spin-read { min-height: 1.4em; margin-bottom: 4px; }
+
+    /* Player panel (bottom-right, under the tuning panel) */
+    #player-panel { right: 12px; bottom: 12px; width: calc(276px * var(--ts)); font-size: calc(12px * var(--ts)); }
+    body.pp-open #debug-panel { max-height: calc(100vh - 24px - 340px * var(--ts)); }
+    #player-panel .pp-head { color: #ffd08a; margin-bottom: 6px; }
+    #player-panel .pp-hint { float: right; color: #a8957c; font-weight: normal; }
+    #player-panel.collapsed .pp-body { display: none; }
+    #player-panel .pp-players { display: flex; gap: 6px; margin-bottom: 6px; }
+    #player-panel .pp-players button { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #player-panel .pp-players button.active { background: #8a5d2c; border-color: #ffd08a; color: #fff; font-weight: bold; }
+    #player-panel .pp-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-items: center; margin: 3px 0; }
+    #player-panel input, #player-panel select { font: inherit; background: #2a1e14; color: #f0e2cc;
+      border: 1px solid #6b5036; border-radius: 4px; padding: 1px 4px; min-width: 0; }
+    #player-panel .pp-shared { margin-top: 6px; padding-top: 6px; border-top: 1px solid #4a3626; }
+    #player-panel .pp-place { margin-top: 6px; width: 100%; }
+
+    /* Desktop power meter (bottom center, while the left button is held) */
+    #power-meter { position: fixed; left: 50%; bottom: 70px; transform: translateX(-50%);
+      width: 300px; height: 22px; border-radius: 11px; background: rgba(15, 10, 6, 0.82);
+      border: 1px solid #6b5036; overflow: hidden; display: none; }
+    #power-meter.on { display: block; }
+    #power-meter .pm-fill { height: 100%; width: 0; }
+    #power-meter .pm-text { position: absolute; inset: 0; text-align: center; color: #fff;
+      font: bold 12px/22px system-ui, sans-serif; text-shadow: 0 1px 2px #000; }
 
     /* Tuning panel (right) */
     #debug-panel { right: 12px; top: 12px; width: 300px; }
@@ -67,58 +95,62 @@
        build can never run with old scripts from the browser cache (GitHub
        Pages lets browsers cache files for 10 minutes). On every release,
        bump ALL the ?v= numbers in this file together, and BUILD in
-       js/main.js to match. -->
+       js/main.js to match. A NEW js file needs a line here too. -->
   <script type="importmap">
   {
     "imports": {
       "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
       "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
-      "./js/aim-guide.js": "./js/aim-guide.js?v=3.1",
-      "./js/balls.js": "./js/balls.js?v=3.1",
-      "./js/cue-control.js": "./js/cue-control.js?v=3.1",
-      "./js/cue-math.js": "./js/cue-math.js?v=3.1",
-      "./js/cue.js": "./js/cue.js?v=3.1",
-      "./js/debug-panel.js": "./js/debug-panel.js?v=3.1",
-      "./js/locomotion.js": "./js/locomotion.js?v=3.1",
-      "./js/physics.js": "./js/physics.js?v=3.1",
-      "./js/room.js": "./js/room.js?v=3.1",
-      "./js/settings.js": "./js/settings.js?v=3.1",
-      "./js/shot-log.js": "./js/shot-log.js?v=3.1",
-      "./js/spec.js": "./js/spec.js?v=3.1",
-      "./js/spin-picker.js": "./js/spin-picker.js?v=3.1",
-      "./js/table.js": "./js/table.js?v=3.1",
-      "./js/textures.js": "./js/textures.js?v=3.1",
-      "./js/wrist-menu.js": "./js/wrist-menu.js?v=3.1"
+      "./js/aim-guide.js": "./js/aim-guide.js?v=3.2",
+      "./js/ball-in-hand.js": "./js/ball-in-hand.js?v=3.2",
+      "./js/balls.js": "./js/balls.js?v=3.2",
+      "./js/cue-control.js": "./js/cue-control.js?v=3.2",
+      "./js/cue-math.js": "./js/cue-math.js?v=3.2",
+      "./js/cue.js": "./js/cue.js?v=3.2",
+      "./js/debug-panel.js": "./js/debug-panel.js?v=3.2",
+      "./js/locomotion.js": "./js/locomotion.js?v=3.2",
+      "./js/physics.js": "./js/physics.js?v=3.2",
+      "./js/placement.js": "./js/placement.js?v=3.2",
+      "./js/player-panel.js": "./js/player-panel.js?v=3.2",
+      "./js/room.js": "./js/room.js?v=3.2",
+      "./js/settings.js": "./js/settings.js?v=3.2",
+      "./js/shot-log.js": "./js/shot-log.js?v=3.2",
+      "./js/spec.js": "./js/spec.js?v=3.2",
+      "./js/spin-picker.js": "./js/spin-picker.js?v=3.2",
+      "./js/table.js": "./js/table.js?v=3.2",
+      "./js/textures.js": "./js/textures.js?v=3.2",
+      "./js/vignette.js": "./js/vignette.js?v=3.2",
+      "./js/wrist-menu.js": "./js/wrist-menu.js?v=3.2"
     }
   }
   </script>
 </head>
 <body>
   <div id="help">
-    <h1>VR Pool — Phase 3 cue</h1>
-    <h2>Desktop</h2>
+    <h1>VR Pool</h1>
+    <p class="big"><b>Aim:</b> point. &nbsp;<b>Shoot:</b> hold trigger, pull back, release.</p>
     <ul>
-      <li><b>Aim:</b> move the mouse over the table</li>
-      <li><b>Shoot:</b> hold left button, pull the mouse <i>down</i>, then push it
-          <i>up</i> through the ball. Faster push = harder.</li>
-      <li>Right-drag to look, <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to move</li>
-      <li><kbd>C</kbd> aim view (then <kbd>A</kbd>/<kbd>D</kbd> or arrows aim, <kbd>Shift</kbd> = fine)</li>
-      <li><kbd>G</kbd> aim guide &nbsp; spin: diagram bottom-left</li>
-      <li><kbd>R</kbd> re-rack &nbsp; <kbd>T</kbd> tuning panel &nbsp; <kbd>H</kbd> hide this</li>
+      <li>Pull back further = harder. Come back to where you started before letting go to cancel.</li>
+      <li><b>Desktop:</b> the mouse points; hold the left button, drag <i>down</i>, release.</li>
+      <li><b>Spin:</b> while holding the trigger, push the other thumbstick
+          (desktop: the diagram bottom-left).</li>
     </ul>
     <h2>Quest controllers</h2>
     <ul>
-      <li><b>Two-handed cue:</b> squeeze <b>grip</b> to hold the cue; your other hand is the bridge.
-          Squeeze the other grip to lock the line. Stroke through the ball.</li>
-      <li><b>One-handed cue:</b> hold <b>trigger</b>, pull back, release.
-          Other stick sets spin while holding.</li>
-      <li><b>Left stick click</b>: menu (cue mode, aim guide, seated/standing)</li>
-      <li><b>A / X</b>: re-rack &nbsp; <b>B / Y</b>: WALK ↔ PLACE TABLE</li>
-      <li>WALK: left stick move, right stick snap-turn</li>
-      <li>PLACE TABLE: hold grip to drag, twist hand to rotate,
-          stick up/down while holding to change height</li>
+      <li><b>Left stick click:</b> menu: player, aim guide, move cue ball,
+          seated/standing, player settings</li>
+      <li><b>Left stick:</b> walk or teleport (set per player) &nbsp; <b>Right stick:</b> turn</li>
+      <li><b>A / X:</b> re-rack &nbsp; <b>B / Y:</b> move the table
+          (then grip drags it; B / Y again to play)</li>
     </ul>
-    <div class="hint">Shots work once every ball has stopped.
+    <h2>Desktop keys</h2>
+    <ul>
+      <li>Right-drag look, <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move,
+          <kbd>C</kbd> aim view, <kbd>G</kbd> aim guide</li>
+      <li><kbd>B</kbd> move cue ball, <kbd>R</kbd> re-rack, <kbd>P</kbd> player panel,
+          <kbd>T</kbd> tuning, <kbd>H</kbd> hide this</li>
+    </ul>
+    <div class="hint">Realistic cue (two hands, experimental): in the menu.
       Press ENTER VR at the bottom in the Quest browser.</div>
     <!-- Filled in by js/main.js: blank means the game scripts didn't load
          (or old cached ones did). -->
@@ -128,9 +160,11 @@
   <script>
     // Help panel toggle (kept out of the modules on purpose: page chrome only).
     window.addEventListener('keydown', (e) => {
+      const t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT')) return;
       if (e.key.toLowerCase() === 'h') document.body.classList.toggle('help-hidden');
     });
   </script>
-  <script type="module" src="js/main.js?v=3.1"></script>
+  <script type="module" src="js/main.js?v=3.2"></script>
 </body>
 </html>

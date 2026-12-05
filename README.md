@@ -3,11 +3,14 @@
 A VR pool (billiards) game for the Meta Quest 3 browser, built with
 Three.js and WebXR. Two players pass one headset back and forth.
 
-**Current state: Phase 3 cue.** You get a room, a regulation 9 ft table,
-movement, real ball physics with all 16 balls, a real cue stick (two-handed or
-one-handed in VR, mouse stroke on desktop), an aim guide, a wrist menu with a
-seated/standing option, haptics, and a shot log with replay. There are no
-rules, sound, scoreboard or decoration yet.
+**Current state: Phase 3.1 (build 3.2), controls fix.** You get a room, a
+regulation 9 ft table, real ball physics with all 16 balls, and ONE simple cue
+scheme in VR and on desktop: **point to aim, hold trigger, pull back,
+release.** Two player profiles (comfort + readability settings each), teleport
+and a comfort vignette, an aim guide (full / short / off), ball in hand after a
+scratch, a wrist menu, seated/standing, haptics, and a shot log with replay.
+A realistic two-handed cue is still there as an experimental menu option.
+There are no rules, sound, scoreboard or decoration yet.
 
 There is no build step and no npm: the files in this folder are the whole site
 (Node is only needed to run the physics tests from a terminal, and even that
@@ -23,65 +26,91 @@ the import map in `index.html`.
 | `js/spec.js` | **Every dimension** (table, ball, room, player), in meters |
 | `js/table.js` | The regulation table, built from `SPEC.table` |
 | `js/room.js` | Room shell, rug, hanging lamp, fill light |
-| `js/locomotion.js` | VR walk / snap turn / table placement, and desktop mouse + WASD |
+| `js/locomotion.js` | VR walk or teleport, snap or smooth turn, table placement; desktop mouse + WASD |
+| `js/vignette.js` | Comfort vignette (darkens the view's edges while moving with the sticks) |
+| `js/ball-in-hand.js` | Placing the cue ball by hand (after a scratch, or any time) |
+| `js/placement.js` | Pure rules for where the cue ball may be placed |
+| `js/player-panel.js` | Desktop Player panel: switch / rename players, per-player settings |
 | `js/physics.js` | **Ball physics.** Pure JS, no Three.js, deterministic. Holds the `TUNING` defaults and documents the events API |
 | `js/balls.js` | Draws the 16 balls from physics state, blob shadows, pocket drop animation |
 | `js/cue.js` | The cue stick model (one lathe mesh, sized from `SPEC.cue`) |
-| `js/cue-control.js` | **All cue input**: VR two-handed / one-handed, desktop mouse stroke, aim view, haptics, the floating spin diagram |
+| `js/cue-control.js` | **All cue input**: simple cue (VR + desktop), realistic two-handed cue, aim view, haptics, the floating spin diagram |
 | `js/cue-math.js` | Pure cue math: stroke speed → ball speed, tip contact point, aim prediction, miscue. Holds `CUE_TUNING_DEFAULTS` |
 | `js/aim-guide.js` | Aim guide lines and ghost ball |
 | `js/wrist-menu.js` | VR wrist menu on the left controller |
 | `js/spin-picker.js` | Desktop spin picker and the spin diagram drawing |
 | `js/shot-log.js` | Saves the last 50 shots (table layout + strike + tuning) and replays them exactly |
-| `js/settings.js` | Saved player settings (cue mode, aim guide, seated/standing) |
+| `js/settings.js` | Saved settings: cue mode + two player profiles (one JSON object in localStorage) |
 | `js/debug-panel.js` | Desktop tuning sliders (physics + cue), FPS / speed readout, last-shot summary, replay |
 | `js/textures.js` | Procedural canvas textures, including the numbered balls (there are no image files) |
 | `test/physics.test.js` | Headless physics tests (`node test/physics.test.js`) |
 | `test/cue.test.js` | Cue math, aim guide and replay tests (`node test/cue.test.js`) |
-| `test/run.html` | Runs both test files in a browser |
-| `test/desktop-smoke.html` | Loads the real game and plays one desktop shot with simulated mouse input |
+| `test/player.test.js` | Player profiles, settings migration, ball-in-hand spot rules (`node test/player.test.js`) |
+| `test/run.html` | Runs all three test files in a browser |
+| `test/desktop-smoke.html` | Loads the real game and plays desktop shots and ball in hand with simulated mouse input |
 | `js/package.json`, `test/package.json` | Only tell Node these `.js` files are ES modules. No dependencies |
 
 ## Controls
 
-**Desktop**
+**The cue (VR and desktop): point to aim, hold trigger, pull back, release.**
 
-- **Aim:** move the mouse over the table; the cue follows.
-- **Shoot:** hold the left button, pull the mouse *down* (draws the cue back),
-  then push it *up* through the ball. The speed of the push sets the power.
-- **Right-drag** to look around; `W A S D` to move.
-- `C` aim view: a low camera behind the cue ball. `A`/`D` or the arrow keys
-  turn the aim; hold `Shift` for fine aim. `C` again to go back.
-- `G` toggles the aim guide (white line to the ghost ball, yellow = where the
-  object ball goes, blue = where the cue ball goes).
-- **Spin:** click or drag on the cue-ball diagram at the bottom-left. Up =
-  follow, down = draw, left/right = english. Past the dashed ring is a miscue.
-- `R` re-rack, `T` show/hide the tuning panel, `H` hide the help.
+- **VR:** point a controller at the spot on the table you want the cue ball to
+  go (or along the shot line). Hold the **trigger**: the aim freezes. Pull the
+  controller back toward you; the meter on the controller shows power. Release
+  to shoot. Bring your hand back to where you started before letting go to
+  cancel. While holding, push the **other thumbstick** to set spin (diagram
+  over the cue ball).
+- **Desktop:** the mouse points. Hold the **left button**, drag the mouse
+  **down** (power meter at the bottom), release to shoot. Drag back up to zero
+  before releasing to cancel. Spin: click the diagram bottom-left.
+- No miscues with this cue: spin stays inside the dashed ring.
+- **Realistic cue (experimental)** is in the wrist menu / Player panel: grip
+  picks up the cue, your other hand is the bridge, stroke through the ball.
 
 **Quest controllers**
 
-- **Two-handed cue (default):** squeeze **grip** on either hand to pick up the
-  cue; that hand holds the butt. Point the cue with your other hand; squeeze
-  that hand's grip to make a bridge and lock the line. Then stroke the back hand
-  forward through the cue ball. Faster stroke = harder shot. Where the tip
-  meets the ball sets the spin (shown on a diagram above the ball).
-- **One-handed cue:** point at the cue ball, **hold trigger**, pull your hand
-  back to set power, **release** to shoot. While holding, the other stick sets
-  spin.
-- **Left stick click:** wrist menu. Point with the right controller and pull
-  the trigger to choose: cue mode, aim guide on/off, and **Seated / Standing**.
-  For seated, sit down first, then pick Seated: it measures how far down your
-  head is and lifts the view back to standing height. Saved between visits.
-- Controllers buzz when the tip hits the ball (stronger for harder shots), and
-  on a miscue.
-- **A or X:** re-rack.
-- **B or Y:** switch between WALK and PLACE TABLE. The current mode shows on a
-  tag on the left controller, and the ray color changes with it.
-- **WALK:** left stick moves you (relative to where you're looking), right stick
-  snap-turns 30°.
-- **PLACE TABLE:** hold grip to grab the table. Move your hand to drag it and
-  twist your hand left/right to rotate it. While still holding, push the same
-  stick up/down to raise or lower it (up to ±20 cm). Release grip to set it.
+- **Left stick click:** wrist menu. Point with the other controller, pull its
+  trigger to choose: switch player, cue (simple / realistic), aim guide
+  (full / short / off), move cue ball, seated / standing, and the current
+  player's settings page (movement, turning, vignette, guide lines and colors,
+  text size).
+- **Left stick:** walk, or teleport (push forward to aim the arc, let go to
+  jump; red = can't go there). Per player.
+- **Right stick:** snap turn (30°) or smooth turn. Per player.
+- **A or X:** re-rack. **B or Y:** move the table (grip drags it, twist to
+  rotate, stick up/down for height); B or Y again to play. The tag on the left
+  controller says which mode you're in.
+- **Seated:** sit down first, then pick Seated: it measures how far down your
+  head is and lifts the view back to standing height.
+- Controllers buzz when the cue hits the ball (stronger for harder shots).
+
+**Desktop keys:** right-drag look, `W A S D` move, `C` aim view (low camera
+behind the cue ball; `A`/`D` or arrows turn the aim, `Shift` = fine), `G` aim
+guide (full / short / off), `B` move cue ball, `R` re-rack, `P` player panel,
+`T` tuning panel, `H` hide help.
+
+## Players
+
+Two players share the headset, so comfort and readability settings are kept
+per player: movement (walk / teleport), turning (snap / smooth), comfort
+vignette (off / low / medium / high), aim guide (full / short / off), guide
+lines (thin / thick), guide colors (normal / high contrast) and text size.
+Player 2 starts with the comfort preset (teleport, vignette, thick
+high-contrast guide, large text). Switch players in the wrist menu or the
+desktop Player panel (Phase 4 will switch on each turn).
+
+Players are called "Player 1" and "Player 2" in the code. To use your names,
+type them into the Name box on the Player panel (the 2D page before entering
+VR, on the Quest too: settings are saved per browser). Names stay in that
+browser only; they never go into the public repo.
+
+## Ball in hand
+
+After a scratch, a ghost cue ball follows where you point (VR) or the mouse
+(desktop). White = OK, red = not allowed (off the cloth, in a pocket mouth,
+touching a ball). Pull the trigger / click to set it down. You can also pick
+the cue ball up any time the balls are still: wrist menu "Move cue ball",
+desktop `B` or the Player panel button (Esc or B again puts it back).
 
 ## Test on desktop
 
@@ -94,8 +123,7 @@ python -m http.server 8000
 
 Then open <http://localhost:8000>.
 
-Shots are accepted only when every ball has stopped. After a scratch the cue
-ball comes back behind the head string by itself (real ball-in-hand is Phase 4).
+Shots are accepted only when every ball has stopped.
 
 Address options:
 
@@ -134,16 +162,22 @@ node test/physics.test.js
 node test/cue.test.js
 ```
 
+```powershell
+node test/player.test.js
+```
+
 Without Node, start the local server (above) and open
-<http://localhost:8000/test/run.html>. It runs both test files in the
+<http://localhost:8000/test/run.html>. It runs all three test files in the
 browser. <http://localhost:8000/test/desktop-smoke.html> loads the real game
-and plays one shot with simulated mouse input.
+and, with simulated mouse input, cancels a shot, takes one, replays it and
+places the cue ball by hand.
 
 The physics tests cover a stop shot, follow, draw, english changing a rail
 rebound, cut-shot throw, pocketing and a near miss, a full break, determinism,
 and clean stopping. The cue tests cover stroke → speed, the tip contact point
 (spin), miscue limits, the aim guide matching the real physics, and replay
-being exact.
+being exact. The player tests cover default profiles, migrating Phase 3
+settings, save/reload, bad saved data, and the ball-in-hand spot rules.
 
 ## Deploy: public GitHub repo → GitHub Pages
 
@@ -196,7 +230,21 @@ the build number attached, so a new build never runs with old cached
 scripts. When releasing, bump the `?v=` numbers in `index.html` and `BUILD` in
 `js/main.js` together.
 
-## Phase 3 acceptance checklist
+## Phase 3.1 acceptance checklist (controls fix)
+
+- [ ] Fresh load (cleared storage): simple cue is active, no menu visit
+      needed. Point, hold trigger, pull, release = shot. No miscues.
+- [ ] Desktop: pull back + release shoots, power meter visible, flick gesture gone
+- [ ] Player 1 / Player 2 toggle swaps movement, turn style, vignette, guide
+      thickness, text size instantly; survives reload
+- [ ] Teleport works; vignette visibly tunnels during stick movement
+- [ ] Aim guide full / short / off per player
+- [ ] Scratch → place cue ball by hand; invalid spots rejected
+- [ ] Help panel describes one simple scheme
+- [ ] Realistic cue still selectable in the menu, off by default
+- [ ] Tests still pass; 72 Hz in the headset
+
+## Phase 3 acceptance checklist (original; two-handed is now "realistic")
 
 - [ ] Two-handed: grip picks up the cue, other grip locks the bridge, a stroke
       through the ball shoots; soft and hard strokes feel different

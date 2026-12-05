@@ -83,6 +83,9 @@ export const SPEC = Object.freeze({
     wallMargin: 0.25,             // closest the head may get to a wall
     walkSpeed: 1.4,               // m/s, controller walk and WASD
     snapTurnDegrees: 30,
+    smoothTurnDegPerSec: 100,     // smooth turn speed at full stick
+    teleportArcSpeed: 7,          // m/s launch speed of the teleport arc (range)
+    teleportTableMargin: 0.15,    // can't teleport within this of the table
     stickDeadzone: 0.2,
     tableHeightSpeed: 0.2,        // m/s while adjusting the grabbed table
     tableHeightRange: 0.20,       // table may go +/- this far from regulation

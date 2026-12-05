@@ -2,14 +2,21 @@
 // -----------------------------------------------------------------------------
 // Everything about moving the player (or the table) around.
 //
-// VR (Quest controllers), two styles toggled with B or Y:
-//   WALK  - left stick moves the player rig relative to where the head faces,
-//           right stick snap-turns in SPEC.player.snapTurnDegrees steps.
+// VR (Quest controllers), two modes toggled with B or Y:
+//   MOVE  - how the left stick moves you is per player (js/settings.js):
+//             walk:     the stick slides you, relative to where you look
+//             teleport: push the stick forward to aim an arc from the left
+//                       controller, let go to jump there (facing kept).
+//                       Red arc/marker = can't go there (wall, table).
+//           Right stick turns: snap (30 degree steps) or smooth, per player.
+//           The tag on the left controller reads WALK or TELEPORT.
 //   PLACE - hold grip to grab the table: move the hand to drag it, twist the
 //           hand left/right to rotate it, push the same hand's thumbstick
 //           up/down to raise/lower it. Release grip to set it down.
-// In both styles A or X = re-rack. (Trigger and, in WALK mode, grip belong
+// In both modes A or X = re-rack. (Trigger and, in MOVE mode, grip belong
 // to the cue: see cue-control.js. Left stick click opens the wrist menu.)
+// getMotion() reports how much the sticks moved/turned you this frame, for
+// the comfort vignette (js/vignette.js).
 //
 // Desktop (no headset): right-drag to look, WASD to move, R = re-rack.
 // (The left mouse button belongs to the cue: see cue-control.js.)
@@ -63,16 +70,18 @@ function keepHeadInRoom(rig, camera) {
 // =============================================================================
 // VR locomotion
 // =============================================================================
-export function createVRLocomotion({ renderer, rig, camera, tableAnchor, tableLift,
-  tableFootprint, onRerack }) {
+export function createVRLocomotion({ renderer, scene, rig, camera, tableAnchor, tableLift,
+  tableFootprint, settings, onRerack }) {
 
-  let mode = 'walk';
+  let mode = 'walk';         // 'walk' = MOVE mode (walk or teleport), 'place' = table
   const hands = [];          // one entry per controller slot (0, 1)
   let grab = null;           // active table grab, or null
   let isStickBlocked = null; // optional (inputSource) => bool, see setStickFilter
+  let motion = 0;            // 0..1 stick movement this frame (vignette)
 
   // Mode tag shown on the left controller.
-  const labelTex = labelTexture(MODES[mode].label, { color: MODES[mode].color });
+  let labelText = MODES[mode].label;
+  const labelTex = labelTexture(labelText, { color: MODES[mode].color });
   const label = new THREE.Mesh(
     new THREE.PlaneGeometry(0.12, 0.03),
     new THREE.MeshBasicMaterial({ map: labelTex, transparent: true, depthWrite: false }),
@@ -130,8 +139,18 @@ export function createVRLocomotion({ renderer, rig, camera, tableAnchor, tableLi
   function setMode(next) {
     mode = next;
     grab = null;
-    drawLabel(labelTex, MODES[mode].label, MODES[mode].color);
     for (const h of hands) h.ray.material.color.setHex(MODES[mode].ray);
+    refreshLabel(true);
+  }
+  // The tag says WALK / TELEPORT / PLACE TABLE, sized by the player's text scale.
+  function refreshLabel(force = false) {
+    const p = settings.player();
+    const text = mode === 'place' ? MODES.place.label : p.move === 'teleport' ? 'TELEPORT' : 'WALK';
+    if (force || text !== labelText) {
+      labelText = text;
+      drawLabel(labelTex, text, MODES[mode].color);
+    }
+    label.scale.setScalar(p.textScale);
   }
 
   // --- Table grab ------------------------------------------------------------
@@ -201,17 +220,122 @@ export function createVRLocomotion({ renderer, rig, camera, tableAnchor, tableLi
   const _move = new THREE.Vector3();
   const _headPos = new THREE.Vector3();
 
+  // Returns how hard the stick is pushed (0..1), for the vignette.
   function walk(hand, dt) {
     const [sx, sy] = stick(hand);
-    if (Math.hypot(sx, sy) < P.stickDeadzone) return;
+    const amount = Math.hypot(sx, sy);
+    if (amount < P.stickDeadzone) return 0;
     // Forward = where the head looks, flattened onto the floor.
     camera.getWorldDirection(_fwd);
     _fwd.y = 0;
-    if (_fwd.lengthSq() < 1e-6) return;
+    if (_fwd.lengthSq() < 1e-6) return 0;
     _fwd.normalize();
     // right = forward x up
     _move.set(-_fwd.z * sx + _fwd.x * -sy, 0, _fwd.x * sx + _fwd.z * -sy);
     rig.position.addScaledVector(_move, P.walkSpeed * dt);
+    return Math.min(1, amount);
+  }
+
+  // Smooth turn around the head. Returns 0..1 for the vignette.
+  function smoothTurn(hand, dt) {
+    const [sx] = stick(hand);
+    if (Math.abs(sx) < P.stickDeadzone) return 0;
+    const angle = -sx * THREE.MathUtils.degToRad(P.smoothTurnDegPerSec) * dt;
+    camera.getWorldPosition(_headPos);
+    rig.position.sub(_headPos).applyAxisAngle(UP, angle).add(_headPos);
+    rig.rotation.y += angle;
+    return Math.min(1, Math.abs(sx));
+  }
+
+  // --- Teleport ------------------------------------------------------------------
+  // Push the stick forward: a ballistic arc leaves the controller and lands
+  // on the floor. Let go of the stick to jump there. Facing is unchanged:
+  // the rig is shifted so the HEAD lands on the marker.
+  const ARC_POINTS = 40;
+  const arcGeo = new THREE.BufferGeometry();
+  arcGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ARC_POINTS * 3), 3));
+  const arc = new THREE.Line(arcGeo, new THREE.LineBasicMaterial({ color: 0x7fe08a }));
+  arc.frustumCulled = false;
+  arc.visible = false;
+  const marker = new THREE.Mesh(
+    new THREE.RingGeometry(0.16, 0.22, 32).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0x7fe08a, transparent: true, opacity: 0.8, depthWrite: false }),
+  );
+  marker.visible = false;
+  scene.add(arc, marker);
+  const tp = { aiming: false, hand: null, valid: false, target: new THREE.Vector3() };
+  const _p = new THREE.Vector3();
+  const _v = new THREE.Vector3();
+  const _q = new THREE.Quaternion();
+  const _local = new THREE.Vector3();
+
+  function teleportAim(hand) {
+    const [sx, sy] = stick(hand);
+    if (!tp.aiming) {
+      if (sy > -0.6) return;            // stick pushed forward starts aiming
+      tp.aiming = true;
+      tp.hand = hand;
+    }
+    if (Math.hypot(sx, sy) < 0.3) {     // stick let go: jump (if allowed)
+      if (tp.valid) {
+        camera.getWorldPosition(_headPos);
+        rig.position.x += tp.target.x - _headPos.x;
+        rig.position.z += tp.target.z - _headPos.z;
+        pulse(hand, 0.3, 25);
+      }
+      endTeleport();
+      return;
+    }
+    // Ballistic arc from the controller (world space, floor at y = 0).
+    hand.controller.getWorldPosition(_p);
+    hand.controller.getWorldQuaternion(_q);
+    _v.set(0, 0, -1).applyQuaternion(_q).multiplyScalar(P.teleportArcSpeed);
+    const pos = arcGeo.attributes.position;
+    const step = 0.025;
+    let landed = false;
+    let n = 0;
+    let x = _p.x, y = _p.y, z = _p.z, vy = _v.y;
+    for (; n < ARC_POINTS; n++) {
+      pos.setXYZ(n, x, y, z);
+      const ny = y + vy * step;
+      if (ny <= 0) {                     // crosses the floor in this step
+        const f = y / (y - ny);
+        x += _v.x * step * f; z += _v.z * step * f; y = 0;
+        if (n + 1 < ARC_POINTS) pos.setXYZ(++n, x, 0, z);
+        landed = true;
+        break;
+      }
+      x += _v.x * step; y = ny; z += _v.z * step;
+      vy -= 9.8 * step;
+    }
+    for (let i = n + 1; i < ARC_POINTS; i++) pos.setXYZ(i, x, y, z);
+    pos.needsUpdate = true;
+
+    tp.target.set(x, 0, z);
+    tp.valid = landed && teleportAllowed(tp.target);
+    const color = tp.valid ? 0x7fe08a : 0xff5050;
+    arc.material.color.setHex(color);
+    marker.material.color.setHex(color);
+    marker.position.set(x, 0.005, z);
+    marker.visible = landed;
+    arc.visible = true;
+  }
+  // Inside the room (same margin as walking) and not under the table.
+  function teleportAllowed(target) {
+    const hx = ROOM.length / 2 - P.wallMargin;
+    const hz = ROOM.width / 2 - P.wallMargin;
+    if (Math.abs(target.x) > hx || Math.abs(target.z) > hz) return false;
+    tableAnchor.updateMatrixWorld();
+    tableAnchor.worldToLocal(_local.copy(target));
+    const m = P.teleportTableMargin;
+    return !(Math.abs(_local.x) < tableFootprint.halfLength + m && Math.abs(_local.z) < tableFootprint.halfWidth + m);
+  }
+  function endTeleport() {
+    tp.aiming = false;
+    tp.hand = null;
+    tp.valid = false;
+    arc.visible = false;
+    marker.visible = false;
   }
 
   function snapTurn(hand) {
@@ -231,6 +355,9 @@ export function createVRLocomotion({ renderer, rig, camera, tableAnchor, tableLi
 
   // --- Per-frame ---------------------------------------------------------------
   function update(dt) {
+    const prof = settings.player();
+    motion = 0;
+    let teleporting = false;
     for (const hand of hands) {
       const gp = hand.source && hand.source.gamepad;
       if (!gp) continue;
@@ -248,13 +375,21 @@ export function createVRLocomotion({ renderer, rig, camera, tableAnchor, tableLi
 
       // Another module may borrow a stick (one-handed spin adjust).
       if (mode === 'walk' && !(isStickBlocked && isStickBlocked(hand.source))) {
-        if (hand.handedness === 'left') walk(hand, dt);
-        if (hand.handedness === 'right') snapTurn(hand);
+        if (hand.handedness === 'left') {
+          if (prof.move === 'teleport') { teleportAim(hand); teleporting = tp.aiming || teleporting; }
+          else motion = Math.max(motion, walk(hand, dt));
+        }
+        if (hand.handedness === 'right') {
+          if (prof.turn === 'smooth') motion = Math.max(motion, smoothTurn(hand, dt));
+          else snapTurn(hand);
+        }
       }
     }
+    if (!teleporting && tp.aiming) endTeleport();   // mode/profile changed mid-aim
 
     if (grab) updateGrab(dt);
     keepHeadInRoom(rig, camera);
+    refreshLabel();
   }
 
   // --- Seated / standing ----------------------------------------------------------
@@ -271,6 +406,7 @@ export function createVRLocomotion({ renderer, rig, camera, tableAnchor, tableLi
   return {
     update,
     getMode: () => mode,
+    getMotion: () => motion,
     setStickFilter: (fn) => { isStickBlocked = fn; },
     measureSeatedLift,
     setLift,

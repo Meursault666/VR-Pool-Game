@@ -54,22 +54,34 @@
       const cueVisible = P.world.balls[0].active;
       log(cueVisible, 'cue ball on the table');
 
-      // 2. Press, pull back 150 px over a few frames, then push up fast.
+      // 2. Cancel: press, pull down, come back up to the start, release -> no shot.
       const shotsBefore = P.world.shotNumber;
       ev('pointerdown', target.x, target.y, { button: 0, buttons: 1 });
-      for (let k = 1; k <= 5; k++) { ev('pointermove', target.x, target.y + 30 * k, { held: true }); await frame(); }
+      for (let k = 1; k <= 4; k++) { ev('pointermove', target.x, target.y + 30 * k, { held: true }); await frame(); }
+      const meterOn = win.document.getElementById('power-meter').classList.contains('on');
+      for (let k = 1; k <= 5; k++) { ev('pointermove', target.x, target.y + 120 - 30 * k, { held: true }); await frame(); }
+      ev('pointerup', target.x, target.y - 30);
       await frames(3);
-      for (let k = 1; k <= 6; k++) { ev('pointermove', target.x, target.y + 150 - 60 * k, { held: true }); await frame(); }
-      ev('pointerup', target.x, target.y - 210);
+      log(meterOn, 'power meter shows while pulling back');
+      log(P.world.shotNumber === shotsBefore, 'pulling back to zero and releasing cancels');
+
+      // 3. Shoot: press, pull down 150 px, release.
+      ev('pointerdown', target.x, target.y, { button: 0, buttons: 1 });
+      for (let k = 1; k <= 5; k++) { ev('pointermove', target.x, target.y + 30 * k, { held: true }); await frame(); }
+      ev('pointerup', target.x, target.y + 150);
       await frames(5);
       const shot = P.world.shotNumber > shotsBefore;
-      log(shot, `desktop stroke took a shot (shot #${P.world.shotNumber})`);
+      log(shot, `pull back + release took a shot (shot #${P.world.shotNumber})`);
       const rec = P.shotLog.last();
       log(!!rec && rec.strike.speed > 0, `shot logged: speed ${rec ? rec.strike.speed.toFixed(2) : '—'} m/s, dir (${rec ? rec.strike.dirX.toFixed(2) : '—'}, ${rec ? rec.strike.dirY.toFixed(2) : '—'})`);
       const aimedRight = rec && rec.strike.dirX > 0.9;
       log(aimedRight, 'shot went toward the rack (+x)');
 
-      // 3. Let it settle, then replay.
+      const expectSpeed = rec ? 10 * Math.pow(150 / P.cueTuning.desktopPullFullPx, 1.6) : 0;
+      log(rec && Math.abs(rec.strike.speed - expectSpeed) < 0.05,
+        `power from pull distance (150 px -> ${expectSpeed.toFixed(2)} m/s expected)`);
+
+      // 4. Let it settle, then replay.
       P.world.runUntilStopped();
       const first = JSON.stringify(P.world.getLayout());
       await frames(2);
@@ -77,6 +89,34 @@
       replayShot(P.world, rec);
       P.world.runUntilStopped();
       log(JSON.stringify(P.world.getLayout()) === first, 'replay reproduced the shot exactly');
+
+      // 5. Ball in hand: B picks up the cue ball; a spot on another ball is
+      //    rejected (red), an open spot is accepted by clicking.
+      await frames(2);
+      win.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'b' }));
+      await frames(2);
+      const bih = P.ballInHand;
+      log(bih.isActive() && !P.world.balls[0].active, 'B starts ball in hand (cue ball lifted)');
+      const other = P.world.balls.find((b) => b.id !== 0 && b.active);
+      const bad = P.toScreen(other.x, other.y);
+      ev('pointermove', bad.x, bad.y);
+      ev('pointerdown', bad.x, bad.y, { button: 0, buttons: 1 });
+      ev('pointerup', bad.x, bad.y);
+      await frames(2);
+      log(bih.isActive() && !P.world.balls[0].active, 'clicking on another ball is rejected');
+      // Find an open spot near the head of the table.
+      let spot = null;
+      for (let x = -1.0; x < 0 && !spot; x += 0.07) {
+        for (let y = -0.5; y <= 0.5 && !spot; y += 0.07) if (bih.pointAt(x, y)) spot = { x, y };
+      }
+      const s = P.toScreen(spot.x, spot.y);
+      ev('pointermove', s.x, s.y);
+      ev('pointerdown', s.x, s.y, { button: 0, buttons: 1 });
+      ev('pointerup', s.x, s.y);
+      await frames(2);
+      const c = P.world.balls[0];
+      log(!bih.isActive() && c.active && Math.hypot(c.x - spot.x, c.y - spot.y) < 0.02,
+        `cue ball placed by click at (${c.x.toFixed(2)}, ${c.y.toFixed(2)})`);
     } catch (e) {
       log(false, `error: ${e.message}`);
     }

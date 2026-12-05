@@ -42,13 +42,16 @@ import { createCueTuning } from './cue-math.js';
 import { ShotLog, replayShot } from './shot-log.js';
 import { createCueControl } from './cue-control.js';
 import { createWristMenu } from './wrist-menu.js';
-import { loadSettings } from './settings.js';
+import { loadSettings, cycle, VIGNETTE_STEPS, TEXT_SCALES } from './settings.js';
 import { createDebugPanel } from './debug-panel.js';
+import { createBallInHand } from './ball-in-hand.js';
+import { createVignette } from './vignette.js';
+import { createPlayerPanel, vignetteName } from './player-panel.js';
 
 // Build number, shown in the help panel and the VR wrist menu so it's easy
 // to tell which version actually loaded. Keep in step with the ?v= numbers
 // in index.html.
-const BUILD = '3.1';
+const BUILD = '3.2';
 const buildEl = document.getElementById('build');
 if (buildEl) buildEl.textContent = BUILD;
 
@@ -91,19 +94,20 @@ tableLift.add(table.root);
 const world = new World({ tuning: createTuning() });
 const ballSet = createBallSet({ surface: table.surface, world, envMap });
 
+let ballInHand = null;    // created below, once the camera exists
 function rerack() {
+  if (ballInHand) ballInHand.abort();
   world.rack();
   ballSet.reset();
 }
 
-// Temporary until Phase 4 ball-in-hand: after a scratch, put the cue ball
-// back behind the head string once the shot is over.
+// After a scratch: ball in hand (place the cue ball anywhere), once the
+// drop animation has played.
 world.on('shotEnd', () => {
   if (world.balls[CUE].active) return;
   setTimeout(() => {
     if (world.balls[CUE].active || !world.allAsleep()) return;
-    world.placeCueBall();
-    ballSet.reset();
+    ballInHand.start({ cancelable: false });
   }, 700);
 });
 
@@ -124,50 +128,103 @@ try { shotLog = new ShotLog(window.localStorage); } catch { shotLog = new ShotLo
 
 const desktop = createDesktopControls({ dom: renderer.domElement, rig, camera, onRerack: rerack });
 const vr = createVRLocomotion({
-  renderer, rig, camera, tableAnchor, tableLift,
-  tableFootprint: table.footprint, onRerack: rerack,
+  renderer, scene, rig, camera, tableAnchor, tableLift,
+  tableFootprint: table.footprint, settings, onRerack: rerack,
 });
 const cueControl = createCueControl({
   renderer, camera, surface: table.surface, world, desktop, vr, settings, cueTuning, shotLog,
 });
 vr.setStickFilter(cueControl.isStickBlocked);
+ballInHand = createBallInHand({
+  renderer, camera, surface: table.surface, world, ballSet,
+  onChange: () => { if (menu) menu.refresh(); },
+});
+cueControl.attachBallInHand(ballInHand);
+const vignette = createVignette({ camera });
 
-// Wrist menu (VR): left thumbstick click opens it.
+// Seated / standing is per player (different people, different heights).
 function applyStance() {
-  if (renderer.xr.isPresenting) vr.setLift(settings.seated ? settings.seatedLift : 0);
+  const p = settings.player();
+  if (renderer.xr.isPresenting) vr.setLift(p.seated ? p.seatedLift : 0);
 }
+
+// Wrist menu (VR): left thumbstick click opens it. Two pages: the main page
+// and the current player's comfort/readability settings.
+const P = () => settings.player();
+const toggle = (field) => () => { P()[field] = !P()[field]; settings.changed(); };
+const GUIDE_NAMES = { full: 'Full', short: 'Short', off: 'Off' };
 const menu = createWristMenu({
   renderer,
-  title: `VR Pool  ·  build ${BUILD}`,
-  rows: [
-    {
-      label: () => `Cue: ${settings.cueMode === 'two' ? 'Two-handed' : 'One-handed'}`,
-      action: () => cueControl.setCueMode(settings.cueMode === 'two' ? 'one' : 'two'),
-    },
-    {
-      label: () => `Aim guide: ${settings.aimGuide ? 'On' : 'Off'}`,
-      action: () => cueControl.setAimGuide(!settings.aimGuide),
-    },
-    {
-      label: () => `Stance: ${settings.seated ? 'Seated' : 'Standing'}`,
-      action: () => {
-        // Switching to seated measures how high the head is right now
-        // (so sit down first), then lifts the view to standing height.
-        settings.seated = !settings.seated;
-        if (settings.seated) settings.seatedLift = vr.measureSeatedLift();
-        settings.save();
-        applyStance();
+  getScale: () => P().textScale,
+  title: (page) => (page === 'settings' ? `Settings: ${P().name}` : `${P().name}  ·  build ${BUILD}`),
+  pages: {
+    main: [
+      {
+        label: () => `Player: ${P().name}  (switch)`,
+        action: () => { settings.activePlayer = 1 - settings.activePlayer; settings.changed(); },
       },
-    },
-    { label: () => 'Close', action: () => menu.close() },
-  ],
+      {
+        label: () => `Cue: ${settings.cueMode === 'realistic' ? 'Realistic (experimental)' : 'Simple'}`,
+        action: () => cueControl.setCueMode(settings.cueMode === 'realistic' ? 'simple' : 'realistic'),
+      },
+      {
+        label: () => `Aim guide: ${GUIDE_NAMES[P().aimGuide]}`,
+        action: () => cueControl.cycleAimGuide(),
+      },
+      {
+        label: () => (!ballInHand.isActive() ? 'Move cue ball'
+          : ballInHand.isCancelable() ? 'Cancel moving cue ball' : 'Placing cue ball…'),
+        action: () => {
+          if (ballInHand.isActive()) ballInHand.cancel();
+          else if (ballInHand.start({ cancelable: true })) menu.close();
+        },
+      },
+      {
+        label: () => `Stance: ${P().seated ? 'Seated' : 'Standing'}`,
+        action: () => {
+          // Switching to seated measures how high the head is right now
+          // (so sit down first), then lifts the view to standing height.
+          const p = P();
+          p.seated = !p.seated;
+          if (p.seated) p.seatedLift = vr.measureSeatedLift();
+          settings.changed();
+        },
+      },
+      { label: () => `${P().name}'s settings  ▸`, action: () => menu.showPage('settings') },
+      { label: () => 'Close', action: () => menu.close() },
+    ],
+    settings: [
+      {
+        label: () => `Movement: ${P().move === 'teleport' ? 'Teleport' : 'Walk'}`,
+        action: () => { P().move = cycle(['walk', 'teleport'], P().move); settings.changed(); },
+      },
+      {
+        label: () => `Turning: ${P().turn === 'smooth' ? 'Smooth' : 'Snap'}`,
+        action: () => { P().turn = cycle(['snap', 'smooth'], P().turn); settings.changed(); },
+      },
+      {
+        label: () => `Comfort vignette: ${vignetteName(P().vignette)}`,
+        action: () => { P().vignette = cycle(VIGNETTE_STEPS, P().vignette); settings.changed(); },
+      },
+      { label: () => `Guide lines: ${P().guideThick ? 'Thick' : 'Thin'}`, action: toggle('guideThick') },
+      { label: () => `Guide colors: ${P().guideContrast ? 'High contrast' : 'Normal'}`, action: toggle('guideContrast') },
+      {
+        label: () => `Text size: ${P().textScale > 1 ? 'Large' : 'Normal'}`,
+        action: () => { P().textScale = cycle(TEXT_SCALES, P().textScale); settings.changed(); },
+      },
+      { label: () => '◂  Back', action: () => menu.showPage('main') },
+    ],
+  },
 });
 cueControl.attachMenu(menu);
+createPlayerPanel({ settings, onPlaceCueBall: () => ballInHand.toggle() });
+settings.onChange(() => { menu.refresh(); applyStance(); });
 
 // Shot log replay (desktop debug panel).
 function replayLastShot() {
   const rec = shotLog.last();
   if (!rec || !world.allAsleep()) return false;
+  ballInHand.abort();
   replayShot(world, rec);
   ballSet.reset();
   return true;
@@ -188,7 +245,8 @@ if (params.has('cam')) {
 if (params.has('debughooks')) {
   const v = new THREE.Vector3();
   window.__pool = {
-    world, cueControl, shotLog, settings, renderer, camera,
+    world, cueControl, shotLog, settings, renderer, camera, cueTuning,
+    get ballInHand() { return ballInHand; },
     // Physics (x, y) on the cloth -> page pixel coordinates.
     toScreen(x, y) {
       v.set(x, SPEC.ball.radius, -y);
@@ -216,7 +274,7 @@ const _v = new THREE.Vector3();
 renderer.xr.addEventListener('sessionstart', () => {
   rig.rotation.y = desktop.getYaw();
   document.body.classList.add('in-vr');
-  vr.setLift(settings.seated ? settings.seatedLift : 0);   // seated / standing
+  applyStance();   // seated / standing for the current player
 });
 renderer.xr.addEventListener('sessionend', () => {
   camera.getWorldPosition(_v);
@@ -258,6 +316,8 @@ function frameStep(time) {
   // Cue after the balls: it needs this frame's head/hand poses and ball
   // positions. Time in seconds for stroke-speed tracking.
   cueControl.update(time / 1000, dt);
+  // Comfort vignette (VR only): follows stick walking / smooth turning.
+  vignette.update(dt, vr.getMotion(), settings.player().vignette, renderer.xr.isPresenting);
 
   renderer.render(scene, camera);
   if (!renderer.xr.isPresenting) debugPanel.update(dt);

@@ -1,9 +1,23 @@
 // cue-control.js
 // =============================================================================
 // Drives the cue stick and turns player input into World.strike() calls.
-// Replaces Phase 2's temporary shot-input.js.
 //
-// VR TWO-HANDED (default, realistic)
+// SIMPLE CUE (default, VR and desktop — the one scheme the help describes)
+//   Aim: POINT. Shoot: hold the trigger (left mouse button), pull back,
+//   release.
+//   - VR: point a controller at the table where you want the cue ball to go
+//     (or just point along the shot). The cue sits behind the cue ball on
+//     that line. Hold TRIGGER: the aim freezes. Pull the controller back
+//     toward you: pull distance = power (meter on the controller). Release
+//     to shoot. Let the hand come back to where it started before releasing
+//     to cancel. While holding, the OTHER thumbstick moves the spin dot.
+//   - Desktop: the mouse aims (cue ball -> pointer). Hold the left button:
+//     the aim freezes; drag the mouse DOWN to pull back (power meter at the
+//     bottom of the screen); release to shoot. Drag back up to zero before
+//     releasing to cancel. Spin: picker bottom-left.
+//   - No miscues: spin stays inside the miscue ring.
+//
+// REALISTIC CUE (experimental, VR only, wrist menu)
 //   - Squeeze GRIP on either hand: that hand picks up the cue by the butt
 //     (the "back hand"). Release grip to put the cue down.
 //   - The cue points from the back hand toward the other ("front") hand,
@@ -15,22 +29,12 @@
 //     shot fires. Power = tip speed at contact (smoothed). Spin = where the
 //     cue line meets the ball. Outside the miscue limit = miscue.
 //
-// VR ONE-HANDED (assist)
-//   - The cue sits behind the cue ball, aimed where the last-used controller
-//     points. Hold TRIGGER, pull that controller back (pull = power, shown on
-//     a meter), release to shoot. While holding, the OTHER thumbstick moves
-//     the spin dot (walking/turning with that stick is paused meanwhile).
+// Other desktop keys: C aim view (low camera behind the cue ball; A/D or
+// arrows turn the aim, Shift = fine), G cycles the aim guide.
 //
-// DESKTOP
-//   - Move the mouse over the table: the cue aims from the cue ball toward
-//     the pointer. Hold LEFT button and pull the mouse down (back) then push
-//     up (forward) through the ball. Right-drag looks around.
-//   - C toggles aim view (low, behind the cue ball). In aim view, A/D or
-//     the arrow keys turn the aim (hold Shift for fine).
-//   - G toggles the aim guide. Spin: picker at the bottom-left.
-//
-// Shots are only taken when every ball has stopped. Every shot is recorded
-// in the shot log (js/shot-log.js) before it is played.
+// The cue is put away while the wrist menu is open or the cue ball is being
+// placed by hand (js/ball-in-hand.js). Shots are only taken when every ball
+// has stopped. Every shot is recorded in the shot log before it is played.
 // =============================================================================
 
 import * as THREE from 'three';
@@ -44,15 +48,18 @@ import { captureShot } from './shot-log.js';
 import { buildCue, poseCue } from './cue.js';
 import { createAimGuide } from './aim-guide.js';
 import { createSpinPicker, drawSpinDiagram } from './spin-picker.js';
+import { cycle } from './settings.js';
 
 const CUE_SPEC = SPEC.cue;
 const TIP_FROM_HAND = CUE_SPEC.length - CUE_SPEC.gripFromButt;
 const R = SPEC.ball.radius;
-const REST_GAP = 0.03;               // tip gap behind the ball when aiming (one-handed/desktop)
-const REARM_GAP = 0.03;              // tip must back off this far before the next shot
-const ONE_HANDED_ELEVATION = THREE.MathUtils.degToRad(4);
-const DESKTOP_MAX_PULL = 0.35;       // m of draw-back on desktop
+const REST_GAP = 0.03;               // tip gap behind the ball when aiming (simple cue)
+const REARM_GAP = 0.03;              // realistic: tip must back off this far before the next shot
+const SIMPLE_ELEVATION = THREE.MathUtils.degToRad(4);
+const MIN_POWER = 0.02;              // below this, releasing cancels the shot
+const SIMPLE_SPIN_MARGIN = 0.98;     // simple cue: spin stays inside the miscue ring
 const UP = new THREE.Vector3(0, 1, 0);
+const GUIDE_MODES = ['full', 'short', 'off'];
 
 // Three.js (surface-local) <-> physics frame. physics (x, y, z) = (x, -z, y).
 const toP = (v, out = {}) => { out.x = v.x; out.y = -v.z; out.z = v.y; return out; };
@@ -61,17 +68,24 @@ export function createCueControl({
   renderer, camera, surface, world, desktop, vr, settings, cueTuning, shotLog,
   onShot = () => {},
 }) {
-  const spin = { side: 0, vert: 0 };          // one-handed + desktop tip offset
+  const spin = { side: 0, vert: 0 };          // simple cue tip offset (VR stick + desktop picker)
   const limit = () => world.tuning.maxTipOffset;
+  const simpleLimit = () => limit() * SIMPLE_SPIN_MARGIN;
   const canShoot = () => world.allAsleep() && world.balls[CUE].active;
+  const realistic = () => settings.cueMode === 'realistic';
+
+  let menu = null;          // wrist menu (attachMenu)
+  let ballInHand = null;    // ball-in-hand placement (attachBallInHand)
+  // Cue put away: menu open or cue ball being placed.
+  const paused = () => (menu && menu.isOpen()) || (ballInHand && ballInHand.isActive());
 
   const cue = buildCue();
   cue.visible = false;
   surface.add(cue);
   const guide = createAimGuide({ surface, R });
-  const picker = createSpinPicker({ spin, getLimit: limit });
+  const picker = createSpinPicker({ spin, getLimit: simpleLimit });
 
-  let armed = true;                           // false right after a shot until the tip backs off
+  let armed = true;                           // realistic: false right after a shot until the tip backs off
 
   // --- shared helpers ---------------------------------------------------------
   const ballCenter = new THREE.Vector3();       // cue ball center, surface-local
@@ -90,11 +104,24 @@ export function createCueControl({
     return true;
   }
 
-  function showGuide(dirX, dirY) {
-    if (!settings.aimGuide || !canShoot()) { guide.hide(); return; }
-    const c = world.balls[CUE];
-    guide.update(predictAim(world.balls, c, dirX, dirY, world.geo), c);
+  // Simple cue strike: spin clamped inside the miscue ring (never a miscue).
+  function simpleStrike(dirH, power) {
+    let { side, vert } = spin;
+    const off = Math.hypot(side, vert);
+    const lim = simpleLimit();
+    if (off > lim) { side *= lim / off; vert *= lim / off; }
+    return { dirX: dirH.x, dirY: -dirH.z, speed: powerToBallSpeed(power, cueTuning), spinSide: side, spinVert: vert };
   }
+
+  function showGuide(dirX, dirY) {
+    const p = settings.player();
+    if (p.aimGuide === 'off' || !canShoot()) { guide.hide(); return; }
+    const c = world.balls[CUE];
+    guide.update(predictAim(world.balls, c, dirX, dirY, world.geo), c,
+      { mode: p.aimGuide, thick: p.guideThick, contrast: p.guideContrast });
+  }
+
+  function hideAll() { cue.visible = false; guide.hide(); hideDiagram(); }
 
   // Tip and direction (surface-local) -> contact info, in physics terms.
   const _pt = {};
@@ -112,6 +139,20 @@ export function createCueControl({
   function resetTracking() { trackX.reset(); trackY.reset(); trackZ.reset(); }
   const tipSpeedAlong = (dir) => trackX.speed() * dir.x + trackY.speed() * dir.y + trackZ.speed() * dir.z;
 
+  // Ray -> point on the cloth plane at ball-center height (surface-local).
+  const plane = new THREE.Plane();
+  const _hit = new THREE.Vector3();
+  const _n = new THREE.Vector3();
+  const _pp = new THREE.Vector3();
+  function rayToCloth(ray) {
+    surface.updateMatrixWorld();
+    _n.set(0, 1, 0).transformDirection(surface.matrixWorld);
+    surface.localToWorld(_pp.set(0, R, 0));
+    plane.setFromNormalAndCoplanarPoint(_n, _pp);
+    if (!ray.intersectPlane(plane, _hit)) return null;
+    return surface.worldToLocal(_hit);
+  }
+
   // =============================================================================
   // VR
   // =============================================================================
@@ -120,7 +161,7 @@ export function createCueControl({
   for (let i = 0; i < 2; i++) {
     const controller = renderer.xr.getController(i);
     const grip = renderer.xr.getControllerGrip(i);
-    // Power meter (one-handed mode), hidden until charging.
+    // Power meter (simple cue), hidden until charging.
     const meter = new THREE.Group();
     const fill = new THREE.Mesh(new THREE.PlaneGeometry(0.136, 0.014).translate(0.068, 0, 0.0005),
       new THREE.MeshBasicMaterial({ color: 0x55dd55 }));
@@ -134,15 +175,14 @@ export function createCueControl({
     const hand = {
       index: i, controller, grip, meter, fill, source: null,
       gripHeld: false,
-      charging: false, chargeStart: new THREE.Vector3(), power: 0,
+      charging: false, chargeStart: new THREE.Vector3(), pullDir: new THREE.Vector3(), power: 0,
     };
     hands.push(hand);
     controller.addEventListener('connected', (e) => { hand.source = e.data; });
     controller.addEventListener('disconnected', () => {
       hand.source = null;
       hand.gripHeld = false;
-      hand.charging = false;
-      meter.visible = false;
+      stopCharging(hand);
       if (twoHand.back === hand) dropCue();
     });
     controller.addEventListener('squeezestart', () => onSqueeze(hand, true));
@@ -151,12 +191,47 @@ export function createCueControl({
     controller.addEventListener('selectend', () => onTrigger(hand, false));
   }
   const other = (hand) => hands.find((h) => h !== hand && h.source) || null;
-  const walking = () => vr.getMode() === 'walk';
+  const moveMode = () => vr.getMode() === 'walk';      // not in PLACE TABLE mode
 
-  // ---- two-handed state ----
+  function stopCharging(hand) {
+    hand.charging = false;
+    hand.power = 0;
+    hand.meter.visible = false;
+  }
+
+  // ---- trigger: menu, then ball-in-hand, then the simple cue ----
+  let aimHand = null;            // hand the simple cue follows
+  const simpleDirH = new THREE.Vector3(0, 0, -1);   // horizontal aim, surface-local
+
+  function onTrigger(hand, down) {
+    if (down && menu && menu.handleSelect(hand.controller)) return;
+    if (down && ballInHand && ballInHand.handleSelect(hand)) return;
+    if (realistic() || !moveMode()) return;
+    if (down) {
+      aimHand = hand;
+      if (!canShoot() || paused()) { pulse(hand, 0.1, 15); return; }
+      // Freeze the aim; pull is measured from here, against where the
+      // controller points (flattened), so "toward me" = more power.
+      updateSimpleAim(hand);
+      hand.charging = true;
+      hand.power = 0;
+      handLocal(hand, hand.chargeStart);
+      handForward(hand, hand.pullDir);
+      hand.pullDir.y = 0;
+      if (hand.pullDir.lengthSq() < 1e-4) hand.pullDir.copy(simpleDirH);
+      hand.pullDir.normalize();
+      hand.meter.visible = true;
+    } else if (hand.charging) {
+      const power = hand.power;
+      stopCharging(hand);
+      if (power > MIN_POWER && !paused()) takeShot(simpleStrike(simpleDirH, power), hand);
+    }
+  }
+
+  // ---- realistic (two-handed) state ----
   const twoHand = {
     back: null,                 // hand holding the butt
-    lock: null,                 // { point, dir } when the bridge is locked
+    lock: null,                 // { tip, dir, hand } when the bridge is locked
     prevEntry: Infinity,
     touched: false,
   };
@@ -169,7 +244,7 @@ export function createCueControl({
 
   function onSqueeze(hand, down) {
     hand.gripHeld = down;
-    if (settings.cueMode !== 'two' || !walking()) return;
+    if (!realistic() || !moveMode() || (down && paused())) return;
     if (down) {
       if (!twoHand.back) {
         twoHand.back = hand;
@@ -193,33 +268,6 @@ export function createCueControl({
     }
   }
 
-  // ---- one-handed state ----
-  let aimHand = null;            // hand the one-handed cue follows
-  const oneHandDirH = new THREE.Vector3(0, 0, -1);   // horizontal aim, surface-local
-
-  function onTrigger(hand, down) {
-    if (down && menu && menu.handleSelect(hand.controller)) return;
-    if (settings.cueMode !== 'one' || !walking()) return;
-    if (down) {
-      aimHand = hand;
-      if (!canShoot()) { pulse(hand, 0.1, 15); return; }
-      hand.charging = true;
-      hand.power = 0;
-      handLocal(hand, hand.chargeStart);
-      hand.meter.visible = true;
-    } else if (hand.charging) {
-      hand.charging = false;
-      hand.meter.visible = false;
-      if (hand.power > 0.02) {
-        takeShot({
-          dirX: oneHandDirH.x, dirY: -oneHandDirH.z,
-          speed: powerToBallSpeed(hand.power, cueTuning),
-          spinSide: spin.side, spinVert: spin.vert,
-        }, hand);
-      }
-    }
-  }
-
   // Grip position of a hand in table-surface coordinates.
   const _w = new THREE.Vector3();
   function handLocal(hand, out) {
@@ -235,9 +283,9 @@ export function createCueControl({
     return out.set(0, 0, -1).applyQuaternion(_q).applyQuaternion(_sq);
   }
 
-  // Let locomotion know a stick is busy (one-handed spin adjust).
+  // Let locomotion know a stick is busy (simple-cue spin adjust).
   function isStickBlocked(source) {
-    return settings.cueMode === 'one' && hands.some((h) => h.charging && h.source !== source && source);
+    return !realistic() && hands.some((h) => h.charging && h.source !== source && source);
   }
 
   const cueTip = new THREE.Vector3();
@@ -245,14 +293,14 @@ export function createCueControl({
   const _b = new THREE.Vector3();
   const _f = new THREE.Vector3();
   const _tmp = new THREE.Vector3();
+  const raycaster = new THREE.Raycaster();
+  const _m = new THREE.Matrix4();
 
   function updateTwoHanded(time) {
     const back = twoHand.back;
-    if (!back || !walking()) {
+    if (!back || !moveMode() || paused()) {
       if (back) dropCue();
-      cue.visible = false;
-      guide.hide();
-      hideDiagram();
+      hideAll();
       return;
     }
     handLocal(back, _b);
@@ -324,23 +372,54 @@ export function createCueControl({
   }
   const liveSpin = { side: 0, vert: 0 };
 
-  function updateOneHanded(dt) {
-    if (!walking() || !canShoot()) { cue.visible = false; guide.hide(); hideDiagram(); return; }
-    const hand = aimHand && aimHand.source ? aimHand
-      : hands.find((h) => h.source && h.source.handedness === 'right') || hands.find((h) => h.source);
-    if (!hand) { cue.visible = false; return; }
-
-    // Aim: controller ray flattened onto the cloth (keep the old aim when
-    // the controller points almost straight up/down).
+  // Simple cue aim from a controller: aim at the spot on the cloth the ray
+  // points at (from the cue ball), or along the controller's own direction
+  // when that spot is too close or behind the ball (e.g. pointing at the
+  // near side of the cue ball from behind it).
+  function updateSimpleAim(hand) {
+    updateBallCenter();
     handForward(hand, _f);
     _f.y = 0;
-    if (_f.lengthSq() > 0.04) oneHandDirH.copy(_f.normalize());
+    const haveFwd = _f.lengthSq() > 0.04;
+    if (haveFwd) _f.normalize();
+    _m.identity().extractRotation(hand.controller.matrixWorld);
+    raycaster.ray.origin.setFromMatrixPosition(hand.controller.matrixWorld);
+    raycaster.ray.direction.set(0, 0, -1).applyMatrix4(_m);
+    const spot = rayToCloth(raycaster.ray);
+    if (spot) {
+      _tmp.set(spot.x - ballCenter.x, 0, spot.z - ballCenter.z);
+      const d = _tmp.length();
+      if (d > 0.1 && (!haveFwd || _tmp.dot(_f) / d > 0.3)) {
+        simpleDirH.copy(_tmp.divideScalar(d));
+        return;
+      }
+    }
+    if (haveFwd) simpleDirH.copy(_f);
+  }
 
-    // Charging: pull distance along the aim = power. Other stick = spin.
+  function updateSimpleVR(dt) {
+    if (!moveMode() || !canShoot() || paused()) {
+      for (const h of hands) if (h.charging) stopCharging(h);
+      hideAll();
+      return;
+    }
+    const charging = hands.find((h) => h.charging);
+    const hand = charging || (aimHand && aimHand.source ? aimHand
+      : hands.find((h) => h.source && h.source.handedness === 'right') || hands.find((h) => h.source));
+    if (!hand) { hideAll(); return; }
+
+    // Aim follows the pointing hand until the trigger is held (then frozen).
+    if (!hand.charging) updateSimpleAim(hand);
+
+    // Charging: pull distance back toward the player = power. Other stick = spin.
     let pull = 0;
+    const scale = settings.player().textScale;
+    hand.meter.scale.setScalar(scale);
     if (hand.charging) {
       handLocal(hand, _b);
-      pull = Math.max(0, _tmp.copy(hand.chargeStart).sub(_b).dot(oneHandDirH));
+      _tmp.copy(hand.chargeStart).sub(_b);
+      _tmp.y = 0;
+      pull = Math.max(0, _tmp.dot(hand.pullDir));
       pull = Math.min(pull, cueTuning.onePullFull * 1.2);
       hand.power = Math.min(1, pull / cueTuning.onePullFull);
       hand.fill.scale.x = Math.max(0.001, hand.power);
@@ -352,14 +431,14 @@ export function createCueControl({
         const sy = Math.abs(gp.axes[3]) > 0.2 ? gp.axes[3] : 0;
         spin.side += sx * dt * 0.8;
         spin.vert -= sy * dt * 0.8;
-        const lim = limit() * 0.98;
+        const lim = simpleLimit();
         const off = Math.hypot(spin.side, spin.vert);
         if (off > lim) { spin.side *= lim / off; spin.vert *= lim / off; }
         if (sx || sy) picker.redraw();
       }
     }
-    placeCueBehindBall(oneHandDirH, ONE_HANDED_ELEVATION, spin, REST_GAP + pull);
-    showGuide(oneHandDirH.x, -oneHandDirH.z);
+    placeCueBehindBall(simpleDirH, SIMPLE_ELEVATION, spin, REST_GAP + pull);
+    showGuide(simpleDirH.x, -simpleDirH.z);
     showDiagram(spin);
   }
 
@@ -401,12 +480,14 @@ export function createCueControl({
     const key = `${sp.side.toFixed(2)},${sp.vert.toFixed(2)}`;
     if (key !== diagKey) {
       const ctx = diagCanvas.getContext('2d');
-      const miss = isMiscue(sp.side, sp.vert, limit());
+      const miss = realistic() && isMiscue(sp.side, sp.vert, limit());
       drawSpinDiagram(ctx, 128, sp, limit(), { dotColor: miss ? '#ff9a00' : '#c0262d' });
       diagTex.needsUpdate = true;
       diagKey = key;
     }
-    diagram.position.set(ballCenter.x, R + 0.11, ballCenter.z);
+    const scale = settings.player().textScale;
+    diagram.scale.setScalar(scale);
+    diagram.position.set(ballCenter.x, R + 0.075 + 0.035 * scale, ballCenter.z);
     // Face the player (lookAt works in WORLD coordinates), staying upright.
     diagram.updateMatrixWorld();
     diagram.getWorldPosition(_dp);
@@ -417,18 +498,31 @@ export function createCueControl({
   function hideDiagram() { diagram.visible = false; }
 
   // =============================================================================
-  // Desktop
+  // Desktop (always the simple cue)
   // =============================================================================
   const dom = renderer.domElement;
-  const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
-  const plane = new THREE.Plane();
-  const _hit = new THREE.Vector3();
   const desk = {
     dirH: new THREE.Vector3(1, 0, 0),   // horizontal aim, surface-local
-    stroking: false, endPending: false, startY: 0, pull: 0, prevEntry: Infinity,
+    charging: false, startY: 0, power: 0,
     aimView: false, keys: new Set(),
   };
+
+  // Power meter at the bottom of the screen while the button is held.
+  const meterEl = document.createElement('div');
+  meterEl.id = 'power-meter';
+  meterEl.innerHTML = '<div class="pm-fill"></div><div class="pm-text">Power</div>';
+  document.body.appendChild(meterEl);
+  const meterFill = meterEl.querySelector('.pm-fill');
+  const meterText = meterEl.querySelector('.pm-text');
+  function showMeter(power) {
+    meterEl.classList.add('on');
+    meterFill.style.width = `${Math.round(power * 100)}%`;
+    meterFill.style.background = `hsl(${Math.round(120 * (1 - power))}, 80%, 48%)`;
+    meterText.textContent = power > MIN_POWER ? `Power ${Math.round(power * 100)}% — release to shoot`
+      : 'Drag down to pull back · release here to cancel';
+  }
+  function hideMeter() { meterEl.classList.remove('on'); }
 
   // Right/middle button looks around; left button belongs to the cue.
   desktop.setPointerFilter((e) => e.button !== 0);
@@ -438,22 +532,17 @@ export function createCueControl({
     const rect = dom.getBoundingClientRect();
     ndc.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     raycaster.setFromCamera(ndc, camera);
-    surface.updateMatrixWorld();
-    const n = _tmp.set(0, 1, 0).transformDirection(surface.matrixWorld);
-    const p = surface.localToWorld(_b.set(0, R, 0));
-    plane.setFromNormalAndCoplanarPoint(n, p);
-    if (!raycaster.ray.intersectPlane(plane, _hit)) return null;
-    return surface.worldToLocal(_hit);
+    return rayToCloth(raycaster.ray);
   }
 
   dom.addEventListener('pointermove', (e) => {
     if (renderer.xr.isPresenting) return;
-    if (desk.stroking) {
-      desk.pull = THREE.MathUtils.clamp((e.clientY - desk.startY) * cueTuning.desktopCuePerPixel,
-        -REST_GAP - 0.05, DESKTOP_MAX_PULL);
+    if (desk.charging) {
+      desk.power = THREE.MathUtils.clamp((e.clientY - desk.startY) / cueTuning.desktopPullFullPx, 0, 1);
+      showMeter(desk.power);
       return;
     }
-    if (desk.aimView || e.buttons) return;
+    if (desk.aimView || e.buttons || paused()) return;
     const p = pointerOnCloth(e);
     if (!p || !world.balls[CUE].active) return;
     updateBallCenter();
@@ -462,31 +551,30 @@ export function createCueControl({
     if (Math.hypot(dx, dz) > 0.02) desk.dirH.set(dx, 0, dz).normalize();
   });
   dom.addEventListener('pointerdown', (e) => {
-    if (renderer.xr.isPresenting || e.button !== 0 || !canShoot()) return;
-    desk.stroking = true;
-    desk.endPending = false;
+    if (renderer.xr.isPresenting || e.button !== 0 || !canShoot() || paused()) return;
+    desk.charging = true;
     desk.startY = e.clientY;
-    desk.pull = 0;
-    desk.prevEntry = Infinity;
-    armed = true;
-    resetTracking();
+    desk.power = 0;
+    showMeter(0);
     try { dom.setPointerCapture(e.pointerId); } catch { /* synthetic/stale pointer */ }
   });
-  // Releasing the button ends the stroke after the next frame has seen the
-  // final mouse position, so a quick flick-and-release still hits the ball.
-  const endStroke = (e) => {
-    if (!desk.stroking) return;
-    desk.endPending = true;
+  const release = (e, cancelled) => {
+    if (!desk.charging) return;
+    const power = desk.power;
+    desk.charging = false;
+    desk.power = 0;
+    hideMeter();
     try { if (dom.hasPointerCapture(e.pointerId)) dom.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+    if (!cancelled && power > MIN_POWER && !paused()) takeShot(simpleStrike(desk.dirH, power));
   };
-  dom.addEventListener('pointerup', endStroke);
-  dom.addEventListener('pointercancel', endStroke);
+  dom.addEventListener('pointerup', (e) => release(e, false));
+  dom.addEventListener('pointercancel', (e) => release(e, true));
 
   window.addEventListener('keydown', (e) => {
-    if (renderer.xr.isPresenting || e.target instanceof HTMLInputElement) return;
+    if (renderer.xr.isPresenting || isTyping(e)) return;
     const k = e.key.toLowerCase();
     if (k === 'c' && !e.repeat) setAimView(!desk.aimView);
-    else if (k === 'g' && !e.repeat) setAimGuide(!settings.aimGuide);
+    else if (k === 'g' && !e.repeat) cycleAimGuide();
     desk.keys.add(e.key === 'ArrowLeft' ? 'left' : e.key === 'ArrowRight' ? 'right' : k);
     if (e.key.startsWith('Arrow')) e.preventDefault();
   });
@@ -517,11 +605,15 @@ export function createCueControl({
     return out;
   }
 
-  function updateDesktop(time, dt) {
-    if (!world.balls[CUE].active) { cue.visible = false; guide.hide(); return; }
+  function updateDesktop(dt) {
+    if (!world.balls[CUE].active || paused()) {
+      if (desk.charging) { desk.charging = false; hideMeter(); }
+      hideAll();
+      return;
+    }
 
     // Aim view: A/D or arrows turn the aim (Shift = fine).
-    if (desk.aimView) {
+    if (desk.aimView && !desk.charging) {
       const turn = (desk.keys.has('a') || desk.keys.has('left') ? 1 : 0)
         - (desk.keys.has('d') || desk.keys.has('right') ? 1 : 0);
       if (turn) {
@@ -530,73 +622,58 @@ export function createCueControl({
       }
     }
 
-    if (!canShoot()) {
-      cue.visible = false; guide.hide();
-      if (desk.endPending) { desk.stroking = false; desk.endPending = false; desk.pull = 0; }
-      return;
-    }
+    if (!canShoot()) { hideAll(); return; }
 
-    placeCueBehindBall(desk.dirH, ONE_HANDED_ELEVATION, spin, REST_GAP + desk.pull);
-    if (desk.stroking) {
-      trackTip(time, cueTip);
-      const hit = contact(cueTip, cueDir);
-      if (hit.hits && hit.entryDist <= 0 && desk.prevEntry > 0 && armed) {
-        const v = tipSpeedAlong(cueDir);
-        const speed = strokeToBallSpeed(v, cueTuning);
-        if (speed > 0) {
-          takeShot({ dirX: desk.dirH.x, dirY: -desk.dirH.z, speed, spinSide: spin.side, spinVert: spin.vert });
-          desk.stroking = false;
-          desk.pull = 0;
-        }
-      }
-      desk.prevEntry = hit.hits ? hit.entryDist : Infinity;
-      // Keep the drawn tip outside the ball.
-      if (hit.hits && hit.entryDist < 0) {
-        poseCue(cue, _tmp.copy(cueTip).addScaledVector(cueDir, hit.entryDist), cueDir);
-      }
-      if (desk.endPending) { desk.stroking = false; desk.endPending = false; desk.pull = 0; }
-    }
+    placeCueBehindBall(desk.dirH, SIMPLE_ELEVATION, spin, REST_GAP + desk.power * cueTuning.onePullFull);
     showGuide(desk.dirH.x, -desk.dirH.z);
   }
 
   // =============================================================================
   // Mode switching + per-frame
   // =============================================================================
-  let menu = null;   // set by attachMenu (wrist menu needs this module's setters)
-
   function setCueMode(mode) {
-    settings.cueMode = mode;
-    settings.save();
+    settings.cueMode = mode === 'realistic' ? 'realistic' : 'simple';
+    settings.changed();
     dropCue();
-    for (const h of hands) { h.charging = false; h.meter.visible = false; }
+    for (const h of hands) stopCharging(h);
   }
-  function setAimGuide(on) {
-    settings.aimGuide = on;
-    settings.save();
-    if (!on) guide.hide();
-    if (menu) menu.refresh();
+  function cycleAimGuide() {
+    const p = settings.player();
+    p.aimGuide = cycle(GUIDE_MODES, p.aimGuide);
+    settings.changed();
+    if (p.aimGuide === 'off') guide.hide();
   }
 
   function update(time, dt) {
     if (renderer.xr.isPresenting) {
       if (desk.aimView) setAimView(false);
-      if (settings.cueMode === 'two') updateTwoHanded(time);
-      else updateOneHanded(dt);
+      if (realistic()) updateTwoHanded(time);
+      else updateSimpleVR(dt);
+      if (ballInHand) ballInHand.updateVR(hands);
     } else {
       hideDiagram();
-      updateDesktop(time, dt);
+      updateDesktop(dt);
     }
   }
 
   return {
     update,
     spin,
+    hands,
     isStickBlocked,
     setCueMode,
-    setAimGuide,
+    cycleAimGuide,
+    redrawSpin: () => picker.redraw(),
     attachMenu: (m) => { menu = m; },
+    attachBallInHand: (b) => { ballInHand = b; },
     isAimView: () => desk.aimView,
+    isCharging: () => desk.charging || hands.some((h) => h.charging),
   };
+}
+
+function isTyping(e) {
+  const t = e.target;
+  return t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA');
 }
 
 function pulse(hand, intensity, ms) {

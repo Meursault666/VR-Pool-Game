@@ -21,11 +21,12 @@ import { CUE_TUNING_DEFAULTS } from './cue-math.js';
 // Cue feel sliders (edit the live CUE tuning object).
 // [key, label, min, max, step, help]
 const CUE_SLIDERS = [
-  ['strokeFullSpeed', 'Stroke speed for full power (m/s)', 1.0, 5.0, 0.1, 'lower = less effort for hard shots'],
-  ['strokeCurve', 'Stroke power curve', 0.8, 2.5, 0.05, 'higher = finer control of soft shots'],
   ['maxBallSpeed', 'Max cue ball speed (m/s)', 4, 11, 0.5, 'hardest possible shot'],
-  ['onePullFull', 'One-handed pull for full power (m)', 0.1, 0.5, 0.01, 'how far to pull back'],
-  ['desktopCuePerPixel', 'Desktop cue travel per pixel (m)', 0.0003, 0.003, 0.0001, 'higher = mouse strokes hit harder'],
+  ['onePullFull', 'VR pull-back for full power (m)', 0.1, 0.5, 0.01, 'simple cue: how far to pull the controller back'],
+  ['onePowerCurve', 'Pull-back power curve', 0.8, 2.5, 0.05, 'higher = finer control of soft shots'],
+  ['desktopPullFullPx', 'Desktop drag for full power (px)', 80, 500, 10, 'simple cue: mouse drag down for full power'],
+  ['strokeFullSpeed', 'Realistic: stroke speed for full power (m/s)', 1.0, 5.0, 0.1, 'lower = less effort for hard shots'],
+  ['strokeCurve', 'Realistic: stroke power curve', 0.8, 2.5, 0.05, 'higher = finer control of soft shots'],
 ];
 
 // Physics sliders (edit the live physics TUNING object).

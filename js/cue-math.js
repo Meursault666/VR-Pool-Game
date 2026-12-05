@@ -10,7 +10,7 @@
 // Contents
 //   CUE_TUNING_DEFAULTS   feel knobs for stroking/power (debug panel sliders)
 //   strokeToBallSpeed()   cue speed at contact -> cue ball speed
-//   powerToBallSpeed()    0..1 power (one-handed meter) -> cue ball speed
+//   powerToBallSpeed()    0..1 power (simple cue pull-back) -> cue ball speed
 //   contactOffset()       where a cue line meets the ball -> spin offsets
 //   StrokeTracker         smoothed cue speed from per-frame positions
 //   predictAim()          aim guide: ghost ball and the two paths
@@ -35,16 +35,16 @@ export const CUE_TUNING_DEFAULTS = Object.freeze({
   // Fastest cue ball any input can produce (m/s). Physics also caps this.
   maxBallSpeed: 10,
 
-  // ONE-HANDED mode: how far (m) the controller is pulled back for full
-  // power, and the power curve (same idea as strokeCurve).
+  // SIMPLE cue (default, VR): how far (m) the controller is pulled back for
+  // full power, and the power curve (same idea as strokeCurve). The desktop
+  // uses the same curve, and the drawn cue pulls back by the same distance.
   onePullFull: 0.30,
   onePowerCurve: 1.6,
 
-  // DESKTOP stroke: meters of cue travel per pixel of mouse movement.
-  // The resulting cue speed goes through the same stroke curve as VR.
-  desktopCuePerPixel: 0.0009,
+  // SIMPLE cue (desktop): pixels of mouse drag (down) for full power.
+  desktopPullFullPx: 220,
 
-  // Miscue (tip lands outside the miscue limit, two-handed mode): the ball
+  // Miscue (tip lands outside the miscue limit, realistic cue only): the ball
   // gets this fraction of the speed, no spin, and a small random deflection.
   miscueSpeedFactor: 0.25,
   miscueMaxAngleDeg: 4,
