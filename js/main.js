@@ -45,6 +45,13 @@ import { createWristMenu } from './wrist-menu.js';
 import { loadSettings } from './settings.js';
 import { createDebugPanel } from './debug-panel.js';
 
+// Build number, shown in the help panel and the VR wrist menu so it's easy
+// to tell which version actually loaded. Keep in step with the ?v= numbers
+// in index.html.
+const BUILD = '3.1';
+const buildEl = document.getElementById('build');
+if (buildEl) buildEl.textContent = BUILD;
+
 const params = new URLSearchParams(location.search);
 
 // --- Renderer ------------------------------------------------------------------
@@ -131,6 +138,7 @@ function applyStance() {
 }
 const menu = createWristMenu({
   renderer,
+  title: `VR Pool  ·  build ${BUILD}`,
   rows: [
     {
       label: () => `Cue: ${settings.cueMode === 'two' ? 'Two-handed' : 'One-handed'}`,

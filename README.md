@@ -190,6 +190,12 @@ GitHub Pages lets browsers cache files for up to about 10 minutes. If the
 headset shows an old version after a deploy, add `?v=2` (any new number) to
 the end of the URL.
 
+The help panel's last line, **Build: …**, shows which game scripts actually
+loaded (also in the title of the VR wrist menu). Every script is loaded with
+the build number attached, so a new build never runs with old cached
+scripts. When releasing, bump the `?v=` numbers in `index.html` and `BUILD` in
+`js/main.js` together.
+
 ## Phase 3 acceptance checklist
 
 - [ ] Two-handed: grip picks up the cue, other grip locks the bridge, a stroke

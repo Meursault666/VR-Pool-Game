@@ -62,12 +62,33 @@
   </style>
 
   <!-- Three.js pinned to one version; all imports of 'three' and
-       'three/addons/...' resolve through this map. -->
+       'three/addons/...' resolve through this map.
+       Every game script is also mapped to a "?v=BUILD" address, so a new
+       build can never run with old scripts from the browser cache (GitHub
+       Pages lets browsers cache files for 10 minutes). On every release,
+       bump ALL the ?v= numbers in this file together, and BUILD in
+       js/main.js to match. -->
   <script type="importmap">
   {
     "imports": {
       "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
-      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
+      "./js/aim-guide.js": "./js/aim-guide.js?v=3.1",
+      "./js/balls.js": "./js/balls.js?v=3.1",
+      "./js/cue-control.js": "./js/cue-control.js?v=3.1",
+      "./js/cue-math.js": "./js/cue-math.js?v=3.1",
+      "./js/cue.js": "./js/cue.js?v=3.1",
+      "./js/debug-panel.js": "./js/debug-panel.js?v=3.1",
+      "./js/locomotion.js": "./js/locomotion.js?v=3.1",
+      "./js/physics.js": "./js/physics.js?v=3.1",
+      "./js/room.js": "./js/room.js?v=3.1",
+      "./js/settings.js": "./js/settings.js?v=3.1",
+      "./js/shot-log.js": "./js/shot-log.js?v=3.1",
+      "./js/spec.js": "./js/spec.js?v=3.1",
+      "./js/spin-picker.js": "./js/spin-picker.js?v=3.1",
+      "./js/table.js": "./js/table.js?v=3.1",
+      "./js/textures.js": "./js/textures.js?v=3.1",
+      "./js/wrist-menu.js": "./js/wrist-menu.js?v=3.1"
     }
   }
   </script>
@@ -99,6 +120,9 @@
     </ul>
     <div class="hint">Shots work once every ball has stopped.
       Press ENTER VR at the bottom in the Quest browser.</div>
+    <!-- Filled in by js/main.js: blank means the game scripts didn't load
+         (or old cached ones did). -->
+    <div class="hint">Build: <span id="build"></span></div>
   </div>
 
   <script>
@@ -107,6 +131,6 @@
       if (e.key.toLowerCase() === 'h') document.body.classList.toggle('help-hidden');
     });
   </script>
-  <script type="module" src="js/main.js"></script>
+  <script type="module" src="js/main.js?v=3.1"></script>
 </body>
 </html>
