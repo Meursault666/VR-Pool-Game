@@ -1,0 +1,4 @@
+{
+  "//": "Only tells Node (for test/physics.test.js) that .js files here are ES modules. No dependencies.",
+  "type": "module"
+}

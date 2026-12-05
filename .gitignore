@@ -1,0 +1,8 @@
+# Phase prompt files: local notes, kept out of the repo
+# (they mention people by name).
+phase*.txt
+
+# OS clutter
+Thumbs.db
+desktop.ini
+.DS_Store

@@ -1,0 +1,4 @@
+{
+  "//": "Only tells Node that .js files in this folder are ES modules. No dependencies.",
+  "type": "module"
+}

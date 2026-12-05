@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VR Pool</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0806; }
+    canvas { display: block; touch-action: none; cursor: grab; }
+    canvas:active { cursor: grabbing; }
+
+    #help {
+      position: fixed; top: 12px; left: 12px; max-width: 330px;
+      padding: 12px 14px; border-radius: 10px;
+      background: rgba(15, 10, 6, 0.78); color: #f0e2cc;
+      font: 13px/1.45 system-ui, sans-serif;
+      user-select: none;
+    }
+    #help h1 { margin: 0 0 6px; font-size: 15px; color: #ffd08a; }
+    #help h2 { margin: 10px 0 2px; font-size: 12px; text-transform: uppercase;
+               letter-spacing: 0.06em; color: #c9a66b; }
+    #help ul { margin: 0; padding-left: 16px; }
+    #help kbd { padding: 0 4px; border-radius: 3px; background: #3a2a1c;
+                font: 12px ui-monospace, monospace; }
+    #help .hint { margin-top: 8px; color: #a8957c; font-size: 12px; }
+    body.help-hidden #help, body.in-vr #help { display: none; }
+
+    /* Shared look for the temporary desktop panels */
+    #spin-picker, #debug-panel {
+      position: fixed; padding: 10px 12px; border-radius: 10px;
+      background: rgba(15, 10, 6, 0.82); color: #f0e2cc;
+      font: 12px/1.4 system-ui, sans-serif; user-select: none;
+    }
+    body.in-vr #spin-picker, body.in-vr #debug-panel { display: none; }
+    #spin-picker button, #debug-panel button {
+      background: #3a2a1c; color: #f0e2cc; border: 1px solid #6b5036;
+      border-radius: 5px; padding: 2px 8px; font: inherit; cursor: pointer;
+    }
+
+    /* Spin picker (bottom-left) */
+    #spin-picker { left: 12px; bottom: 12px; text-align: center; width: 132px; }
+    #spin-picker canvas { display: block; margin: 6px auto; cursor: crosshair; width: 120px; height: 120px; }
+    #spin-picker .spin-title { color: #ffd08a; font-weight: bold; }
+    #spin-picker .spin-read { min-height: 1.4em; margin-bottom: 4px; }
+
+    /* Tuning panel (right) */
+    #debug-panel { right: 12px; top: 12px; width: 300px; }
+    #debug-panel.collapsed .dp-sliders, #debug-panel.collapsed .dp-buttons,
+    #debug-panel.collapsed .dp-shot { display: none; }
+    #debug-panel .dp-head { color: #ffd08a; margin-bottom: 6px; }
+    #debug-panel .dp-hint { float: right; color: #a8957c; font-weight: normal; }
+    #debug-panel .dp-row { display: grid; grid-template-columns: 1fr 60px; gap: 0 8px; margin: 4px 0; }
+    #debug-panel .dp-label { grid-column: 1 / 3; color: #d9c6a8; }
+    #debug-panel input[type=range] { width: 100%; margin: 0; }
+    #debug-panel .dp-val { text-align: right; font-family: ui-monospace, monospace; }
+    #debug-panel .dp-buttons { margin: 8px 0; display: flex; gap: 6px; }
+    #debug-panel .dp-stats { color: #9fd8ff; font-family: ui-monospace, monospace; font-size: 11px; }
+    #debug-panel .dp-shot { margin-top: 6px; color: #c9e7b0; font-size: 11px; min-height: 1.4em; }
+  </style>
+
+  <!-- Three.js pinned to one version; all imports of 'three' and
+       'three/addons/...' resolve through this map. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="help">
+    <h1>VR Pool — Phase 2 physics</h1>
+    <h2>Desktop</h2>
+    <ul>
+      <li>Drag on empty space to look, <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to move</li>
+      <li><b>Shoot:</b> press on the cue ball, drag <i>back</i> (away from the shot), release.
+          Longer drag = harder.</li>
+      <li>Spin: click the cue-ball diagram (bottom-left)</li>
+      <li><kbd>R</kbd> re-rack &nbsp; <kbd>T</kbd> tuning panel &nbsp; <kbd>H</kbd> hide this</li>
+    </ul>
+    <h2>Quest controllers</h2>
+    <ul>
+      <li><b>Hold trigger</b>: power meter sweeps; <b>release</b> to hit the cue ball along the ray</li>
+      <li><b>A / X</b>: re-rack</li>
+      <li><b>B / Y</b>: switch WALK ↔ PLACE TABLE (tag on left controller)</li>
+      <li>WALK: left stick move, right stick snap-turn</li>
+      <li>PLACE TABLE: hold grip to drag, twist hand to rotate,
+          stick up/down while holding to change height</li>
+    </ul>
+    <div class="hint">Shots work once every ball has stopped.
+      Press ENTER VR at the bottom in the Quest browser.</div>
+  </div>
+
+  <script>
+    // Help panel toggle (kept out of the modules on purpose: page chrome only).
+    window.addEventListener('keydown', (e) => {
+      if (e.key.toLowerCase() === 'h') document.body.classList.toggle('help-hidden');
+    });
+  </script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
